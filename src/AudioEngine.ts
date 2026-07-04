@@ -92,8 +92,9 @@ export class AudioEngine {
 
     if (options?.type === 'file' && options?.url) {
       try {
-        const relativePath = options.url.startsWith('/') ? options.url.slice(1) : options.url;
-        const absoluteUrl = new URL(relativePath, window.location.href).href;
+        const baseUrl = import.meta.env.BASE_URL || '/';
+        const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+        const absoluteUrl = new URL(options.url, window.location.origin + normalizedBase).href;
         
         const response = await fetch(absoluteUrl);
         const arrayBuffer = await response.arrayBuffer();
