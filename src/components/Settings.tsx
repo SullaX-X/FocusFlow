@@ -1,34 +1,41 @@
 import React, { useState, useEffect } from 'react';
-import { Copy, Check, ChevronDown } from 'lucide-react';
+import { Copy, Check, ChevronRight, Sparkles, Brain, Music, Database, Settings as SettingsIcon, Info, Download, Trash2, Eye, EyeOff, ExternalLink, Activity } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { syncToSheets, pullFromSheets } from '../sheets';
-import { useTheme } from '../ThemeContext';
+import { useTheme, THEME_NAMES, Theme } from '../ThemeContext';
+import { useGlobalAudio, sounds } from '../AudioContext';
+import { motion, AnimatePresence } from 'motion/react';
 
-function Accordion({ title, children }: { title: React.ReactNode, children: React.ReactNode }) {
-  const [isOpen, setIsOpen] = useState(false);
-  return (
-    <div className="border border-theme-border rounded-xl overflow-hidden bg-theme-bg/50">
-      <button 
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between p-4 bg-theme-card hover:bg-theme-bg transition-colors"
-      >
-        <span className="font-semibold text-theme-text">{title}</span>
-        <ChevronDown className={`w-5 h-5 text-theme-muted transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`} />
-      </button>
-      {isOpen && <div className="p-4 border-t border-theme-border animate-in fade-in slide-in-from-top-2">{children}</div>}
-    </div>
-  );
+type SettingCategory = 'atmosphere' | 'intelligence' | 'sound' | 'data' | 'general';
+
+interface CategoryItem {
+  id: SettingCategory;
+  label: string;
+  icon: any;
+  color: string;
 }
 
+const CATEGORIES: CategoryItem[] = [
+  { id: 'atmosphere', label: 'Атмосфера', icon: Sparkles, color: '#f472b6' },
+  { id: 'intelligence', label: 'Интеллект', icon: Brain, color: '#60a5fa' },
+  { id: 'sound', label: 'Звуковой кокон', icon: Music, color: '#a78bfa' },
+  { id: 'data', label: 'Данные и Синхро', icon: Database, color: '#34d399' },
+  { id: 'general', label: 'Общие', icon: SettingsIcon, color: '#94a3b8' },
+];
+
 export default function Settings() {
-  const [webhookUrl, setWebhookUrl] = useState('');
+  const [activeCategory, setActiveCategory] = useState<SettingCategory>('atmosphere');
+  const [isMobileDetail, setIsMobileDetail] = useState(false);
   
+  // Data State
+  const [webhookUrl, setWebhookUrl] = useState('');
   const [aiProvider, setAiProvider] = useState<'gemini' | 'openai'>('gemini');
   const [geminiKey, setGeminiKey] = useState('');
   const [openaiKey, setOpenaiKey] = useState('');
   const [openaiUrl, setOpenaiUrl] = useState('');
   const [openaiModel, setOpenaiModel] = useState('');
   
+  // UI State
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showConfirmReset, setShowConfirmReset] = useState(false);
@@ -36,35 +43,38 @@ export default function Settings() {
   const [syncSuccess, setSyncSuccess] = useState(false);
   const [isTestingAI, setIsTestingAI] = useState(false);
   const [aiTestResult, setAiTestResult] = useState<{ success: boolean, message: string } | null>(null);
-  const { theme, setTheme } = useTheme();
+  const [showApiKey, setShowApiKey] = useState(false);
+
+  const { theme, setTheme, showBackgroundEffects, setShowBackgroundEffects } = useTheme();
+  const { activeSounds, toggleSound, setSoundVolume } = useGlobalAudio();
 
   useEffect(() => {
-    const storedWebhook = localStorage.getItem('focusflow_webhook_url');
+    const storedWebhook = localStorage.getItem('focusmoon_webhook_url');
     if (storedWebhook) setWebhookUrl(storedWebhook);
     
-    const storedProvider = localStorage.getItem('focusflow_ai_provider') as 'gemini' | 'openai';
+    const storedProvider = localStorage.getItem('focusmoon_ai_provider') as 'gemini' | 'openai';
     if (storedProvider) setAiProvider(storedProvider);
 
-    const storedGemini = localStorage.getItem('focusflow_gemini_key');
+    const storedGemini = localStorage.getItem('focusmoon_gemini_key');
     if (storedGemini) setGeminiKey(storedGemini);
     
-    const storedOpenAiKey = localStorage.getItem('focusflow_openai_key');
+    const storedOpenAiKey = localStorage.getItem('focusmoon_openai_key');
     if (storedOpenAiKey) setOpenaiKey(storedOpenAiKey);
     
-    const storedOpenAiUrl = localStorage.getItem('focusflow_openai_url');
+    const storedOpenAiUrl = localStorage.getItem('focusmoon_openai_url');
     if (storedOpenAiUrl) setOpenaiUrl(storedOpenAiUrl);
     
-    const storedOpenAiModel = localStorage.getItem('focusflow_openai_model');
+    const storedOpenAiModel = localStorage.getItem('focusmoon_openai_model');
     if (storedOpenAiModel) setOpenaiModel(storedOpenAiModel);
   }, []);
 
   const handleSave = async () => {
-    localStorage.setItem('focusflow_webhook_url', webhookUrl);
-    localStorage.setItem('focusflow_ai_provider', aiProvider);
-    localStorage.setItem('focusflow_gemini_key', geminiKey);
-    localStorage.setItem('focusflow_openai_key', openaiKey);
-    localStorage.setItem('focusflow_openai_url', openaiUrl || 'https://api.openai.com/v1');
-    localStorage.setItem('focusflow_openai_model', openaiModel || 'gpt-4o-mini');
+    localStorage.setItem('focusmoon_webhook_url', webhookUrl);
+    localStorage.setItem('focusmoon_ai_provider', aiProvider);
+    localStorage.setItem('focusmoon_gemini_key', geminiKey);
+    localStorage.setItem('focusmoon_openai_key', openaiKey);
+    localStorage.setItem('focusmoon_openai_url', openaiUrl || 'https://api.openai.com/v1');
+    localStorage.setItem('focusmoon_openai_model', openaiModel || 'gpt-4o-mini');
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
     
@@ -73,23 +83,13 @@ export default function Settings() {
       try {
         const remoteData = await pullFromSheets(webhookUrl);
         if (remoteData) {
-          if (Array.isArray(remoteData) && remoteData.length > 0) {
-            // Legacy format
-            const storedData = localStorage.getItem('focusflow_disciplines');
+          if (typeof remoteData === 'object' && !Array.isArray(remoteData) && (remoteData.disciplines || remoteData.stats || remoteData.inbox)) {
+            const storedData = localStorage.getItem('focusmoon_disciplines');
             const localData = storedData ? JSON.parse(storedData) : [];
             if (localData.length === 0) {
-              localStorage.setItem('focusflow_disciplines', JSON.stringify(remoteData));
-              window.location.reload();
-              return;
-            }
-          } else if (typeof remoteData === 'object' && !Array.isArray(remoteData) && (remoteData.disciplines || remoteData.stats || remoteData.inbox)) {
-            // New format
-            const storedData = localStorage.getItem('focusflow_disciplines');
-            const localData = storedData ? JSON.parse(storedData) : [];
-            if (localData.length === 0) {
-              if (remoteData.disciplines) localStorage.setItem('focusflow_disciplines', JSON.stringify(remoteData.disciplines));
-              if (remoteData.stats) localStorage.setItem('focusflow_stats', JSON.stringify(remoteData.stats));
-              if (remoteData.inbox) localStorage.setItem('focusflow_inbox', JSON.stringify(remoteData.inbox));
+              if (remoteData.disciplines) localStorage.setItem('focusmoon_disciplines', JSON.stringify(remoteData.disciplines));
+              if (remoteData.stats) localStorage.setItem('focusmoon_stats', JSON.stringify(remoteData.stats));
+              if (remoteData.inbox) localStorage.setItem('focusmoon_inbox', JSON.stringify(remoteData.inbox));
               window.location.reload();
               return;
             }
@@ -108,9 +108,9 @@ export default function Settings() {
     if (!webhookUrl) return;
     setIsSyncing(true);
     try {
-      const disciplines = JSON.parse(localStorage.getItem('focusflow_disciplines') || '[]');
-      const stats = JSON.parse(localStorage.getItem('focusflow_stats') || '{"weeklyGoal": 10, "dailyMinutes": {}, "disciplineMinutes": {}}');
-      const inbox = JSON.parse(localStorage.getItem('focusflow_inbox') || '[]');
+      const disciplines = JSON.parse(localStorage.getItem('focusmoon_disciplines') || '[]');
+      const stats = JSON.parse(localStorage.getItem('focusmoon_stats') || '{"weeklyGoal": 10, "dailyMinutes": {}, "disciplineMinutes": {}}');
+      const inbox = JSON.parse(localStorage.getItem('focusmoon_inbox') || '[]');
       
       const fullData = { disciplines, stats, inbox };
       await syncToSheets(fullData, webhookUrl);
@@ -123,82 +123,32 @@ export default function Settings() {
     }
   };
 
-  const scriptCode = `function doPost(e) {
-  try {
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-    var data = JSON.parse(e.postData.contents);
-    sheet.getRange("A:A").clearContent();
-    sheet.getRange("A1").setValue(JSON.stringify(data));
-    return ContentService.createTextOutput(JSON.stringify({"status": "success"})).setMimeType(ContentService.MimeType.JSON);
-  } catch (error) {
-    return ContentService.createTextOutput(JSON.stringify({"status": "error", "message": error.toString()})).setMimeType(ContentService.MimeType.JSON);
-  }
-}
-
-function doGet(e) {
-  try {
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-    var data = sheet.getRange("A1").getValue();
-    if (!data) data = "{}";
-    return ContentService.createTextOutput(data).setMimeType(ContentService.MimeType.JSON);
-  } catch (error) {
-    return ContentService.createTextOutput("{}").setMimeType(ContentService.MimeType.JSON);
-  }
-}`;
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(scriptCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
   const handleExportData = () => {
-    const data = localStorage.getItem('focusflow_disciplines');
-    if (!data) return;
+    const d = localStorage.getItem('focusmoon_disciplines');
+    const s = localStorage.getItem('focusmoon_stats');
+    const i = localStorage.getItem('focusmoon_inbox');
+    const data = JSON.stringify({ disciplines: JSON.parse(d || '[]'), stats: JSON.parse(s || '{}'), inbox: JSON.parse(i || '[]') });
     
     const blob = new Blob([data], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `focusflow_backup_${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `focusmoon_backup_${new Date().toISOString().split('T')[0]}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
 
-  const handleResetData = () => {
-    setShowConfirmReset(true);
-  };
-
-  const confirmReset = async () => {
-    // Clear everything from localforage and localStorage
-    const keysToRemove = [
-      'focusflow_disciplines',
-      'focusflow_stats',
-      'focusflow_onboarding',
-      'focusflow_version',
-      'focusflow_inbox'
-    ];
-    
-    keysToRemove.forEach(k => localStorage.removeItem(k));
-    
-    // If using localforage in App.tsx, we should clear it too
-    // But since we can't easily import localforage here without adding it to the project properly,
-    // we'll rely on the fact that App.tsx hydrates from these.
-    // Actually, let's just reload after clearing localStorage.
-    
-    localStorage.clear(); // Nuclear option for "Delete All"
+  const confirmReset = () => {
+    localStorage.clear();
     window.location.reload();
   };
 
   const handleTestAI = async () => {
     setIsTestingAI(true);
     setAiTestResult(null);
-    
-    const provider = aiProvider;
-    const apiKey = provider === 'gemini' ? geminiKey : openaiKey;
-    
+    const apiKey = aiProvider === 'gemini' ? geminiKey : openaiKey;
     if (!apiKey) {
       setAiTestResult({ success: false, message: 'Ключ не введен' });
       setIsTestingAI(false);
@@ -206,19 +156,18 @@ function doGet(e) {
     }
 
     try {
-      localStorage.setItem('focusflow_ai_provider', aiProvider);
-      localStorage.setItem('focusflow_gemini_key', geminiKey);
-      localStorage.setItem('focusflow_openai_key', openaiKey);
-      localStorage.setItem('focusflow_openai_url', openaiUrl || 'https://api.openai.com/v1');
-      localStorage.setItem('focusflow_openai_model', openaiModel || 'gpt-4o-mini');
+      localStorage.setItem('focusmoon_ai_provider', aiProvider);
+      localStorage.setItem('focusmoon_gemini_key', geminiKey);
+      localStorage.setItem('focusmoon_openai_key', openaiKey);
+      localStorage.setItem('focusmoon_openai_url', openaiUrl || 'https://api.openai.com/v1');
+      localStorage.setItem('focusmoon_openai_model', openaiModel || 'gpt-4o-mini');
 
       const { generateContent } = await import('../aiClient');
-      
       const result = await generateContent('Reply strictly in JSON format without markdown. Reply: {"status": "OK"}', apiKey);
       if (result && result.status === 'OK') {
         setAiTestResult({ success: true, message: 'Соединение установлено!' });
       } else {
-        setAiTestResult({ success: false, message: 'Ошибка: пустой или неверный ответ' });
+        setAiTestResult({ success: false, message: 'Неверный ответ' });
       }
     } catch (e: any) {
       setAiTestResult({ success: false, message: e.message || 'Ошибка соединения' });
@@ -227,259 +176,582 @@ function doGet(e) {
     }
   };
 
-  const themes = [
-    { id: 'light', name: 'Светлая', color: '#F8FAFC' },
-    { id: 'dark', name: 'Темная', color: '#0F1115' },
-    { id: 'nordic', name: 'Nordic', color: '#1E232A' },
-    { id: 'latte', name: 'Latte', color: '#F4F0EA' },
-    { id: 'oled', name: 'OLED', color: '#000000' },
-    { id: 'liquid-glass', name: 'Liquid Glass', color: '#0F172A' },
-    { id: 'iman_love', name: 'Iman Love', color: '#FFF5F7' },
-    { id: 'dimoon', name: 'Di Moon', color: '#050714' },
-    { id: 'dimoon-blue', name: 'Di Moon Blue', color: '#020617' }
-  ] as const;
+  const scriptCode = `function doPost(e) {
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+    const data = JSON.parse(e.postData.contents);
+    sheet.getRange("A1").setValue(JSON.stringify(data));
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (error) {
+    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: error.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
 
-  return (
-    <div className="p-4 md:p-8 max-w-5xl mx-auto pb-24 md:pb-8 space-y-8">
-      {showConfirmReset && (
-        <ConfirmModal 
-          title="Сброс данных" 
-          message="Вы уверены, что хотите удалить все данные? Это действие необратимо и вся ваша статистика будет удалена!" 
-          onConfirm={confirmReset} 
-          onCancel={() => setShowConfirmReset(false)} 
-        />
-      )}
-      <div className="pt-4 md:pt-0">
-        <h1 className="text-3xl md:text-4xl font-bold text-theme-text mb-2">Настройки</h1>
-        <p className="text-theme-muted text-sm md:text-base">Управление интеграциями и настройками приложения.</p>
-      </div>
+function doGet() {
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+    const data = sheet.getRange("A1").getValue();
+    return ContentService.createTextOutput(data || "{}")
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (error) {
+    return ContentService.createTextOutput("{}")
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}`;
 
-      <div className="bg-theme-card border border-theme-border rounded-2xl p-6 shadow-sm">
-        <h2 className="text-xl font-bold text-theme-text mb-4">Управление данными</h2>
-        <p className="text-theme-muted mb-6 text-sm">
-          Экспортируйте ваши данные для резервного копирования или полностью очистите историю, если хотите начать сначала.
-        </p>
+  const renderAtmosphere = () => (
+    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+      <section>
+        <div className="flex items-center gap-3 mb-6">
+          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Визуальные темы</h3>
+          <Tooltip text="Мгновенное изменение внешнего вида приложения" />
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {(Object.keys(THEME_NAMES) as Theme[]).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTheme(t)}
+              className={`p-4 rounded-2xl border-2 transition-all flex flex-col items-center gap-2 group relative overflow-hidden ${
+                theme === t ? 'border-theme-accent bg-theme-accent/5' : 'border-theme-text/5 bg-theme-text/2 hover:border-theme-text/10'
+              }`}
+            >
+              <div className={`w-8 h-8 rounded-full mb-1 flex items-center justify-center transition-transform group-hover:scale-110 ${t === 'light' ? 'bg-white shadow-[0_0_10px_rgba(0,0,0,0.1)]' : t === 'oled' ? 'bg-black' : t === 'iman_love' ? 'bg-pink-500 shadow-[0_0_15px_rgba(236,72,153,0.5)]' : 'bg-slate-700'}`}>
+                {theme === t && <Check className={`w-4 h-4 ${t === 'light' ? 'text-black' : 'text-white'}`} />}
+              </div>
+              <span className="text-[11px] font-bold uppercase tracking-wider">{THEME_NAMES[t]}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <div className="flex items-center gap-3 mb-4">
+          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Эффекты фона</h3>
+        </div>
+        <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm font-bold">Живой фон</p>
+              <p className="text-[11px] text-theme-muted">Анимированные эффекты (сердечки, звезды) в зависимости от темы</p>
+            </div>
+            <Toggle active={showBackgroundEffects} onChange={setShowBackgroundEffects} />
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+
+  const renderIntelligence = () => (
+    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+      <section>
+        <div className="flex items-center gap-3 mb-6">
+          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Настройка ИИ</h3>
+          <Tooltip text="Настройте ключи для умного планирования и конспектов" />
+        </div>
         
-        <div className="flex flex-col sm:flex-row gap-4">
-          <button 
-            onClick={handleExportData}
-            className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-theme-border dark:hover:bg-theme-border dark:text-theme-text px-5 py-3 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 border border-theme-border"
+        <div className="flex gap-2 p-1 bg-theme-text/5 rounded-2xl border border-theme-text/5 mb-6">
+          <button
+            onClick={() => setAiProvider('gemini')}
+            className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${aiProvider === 'gemini' ? 'bg-theme-card text-theme-accent shadow-sm' : 'text-theme-muted hover:text-theme-text'}`}
           >
-            <span className="material-symbols-outlined text-xl">download</span>
-            Экспортировать JSON
+            Gemini
           </button>
-          
-          <button 
-            onClick={handleResetData}
-            className="flex-1 bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-900/10 dark:hover:bg-red-900/20 dark:text-red-400 px-5 py-3 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 border border-red-200 dark:border-red-900/30"
+          <button
+            onClick={() => setAiProvider('openai')}
+            className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${aiProvider === 'openai' ? 'bg-theme-card text-theme-accent shadow-sm' : 'text-theme-muted hover:text-theme-text'}`}
           >
-            <span className="material-symbols-outlined text-xl">delete</span>
-            Удалить все данные
+            OpenRouter
           </button>
         </div>
-      </div>
 
-      <div className="bg-theme-card border border-theme-border rounded-2xl p-6 shadow-sm">
-        <h2 className="text-xl font-bold text-theme-text mb-4">Настройки ИИ провайдера</h2>
-        <p className="text-theme-muted mb-6 text-sm">
-          FocusFlow использует ИИ для автоматического создания конспектов. Вы можете использовать Gemini API по умолчанию,
-          или любой API-совместимый с OpenAI (например, OpenRouter, DeepSeek, Together AI). 
-          <br/><span className="text-theme-accent font-medium mt-1 inline-block">Если ключ не введен, приложение будет работать в тестовом (демо) режиме.</span>
-        </p>
-
-        <div className="space-y-6">
-          <div className="flex gap-4 p-1 bg-theme-bg/50 rounded-xl w-full sm:w-fit border border-theme-border">
-            <button
-              onClick={() => setAiProvider('gemini')}
-              className={`flex-1 sm:flex-none px-6 py-2 rounded-lg text-sm font-medium transition-colors ${aiProvider === 'gemini' ? 'bg-theme-card shadow-sm text-theme-accent border border-theme-border' : 'text-theme-muted hover:text-theme-text'}`}
-            >
-              Gemini API
-            </button>
-            <button
-              onClick={() => setAiProvider('openai')}
-              className={`flex-1 sm:flex-none px-6 py-2 rounded-lg text-sm font-medium transition-colors ${aiProvider === 'openai' ? 'bg-theme-card shadow-sm text-theme-accent border border-theme-border' : 'text-theme-muted hover:text-theme-text'}`}
-            >
-              OpenAI / OpenRouter
-            </button>
+        <div className="space-y-4">
+          <div className="relative group">
+            <label className="text-[10px] font-black uppercase tracking-widest text-theme-muted mb-2 block px-1">API Ключ</label>
+            <div className="relative">
+              <input 
+                type={showApiKey ? "text" : "password"} 
+                value={aiProvider === 'gemini' ? geminiKey : openaiKey}
+                onChange={e => aiProvider === 'gemini' ? setGeminiKey(e.target.value) : setOpenaiKey(e.target.value)}
+                className="w-full bg-theme-text/2 border border-theme-text/10 rounded-xl px-4 py-4 text-sm focus:outline-none focus:border-theme-accent transition-all pr-12 font-mono"
+                placeholder={aiProvider === 'gemini' ? "AIzaSy..." : "sk-or-v1-..."}
+              />
+              <button 
+                onClick={() => setShowApiKey(!showApiKey)}
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-theme-muted hover:text-theme-accent transition-colors"
+              >
+                {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
-          {aiProvider === 'gemini' ? (
-            <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2">
-              <div>
-                <label className="block text-sm font-medium text-theme-text mb-2">Google Gemini API Key</label>
-                <input 
-                  type="password" 
-                  value={geminiKey}
-                  onChange={e => setGeminiKey(e.target.value)}
-                  className="w-full bg-theme-bg border-theme-border border rounded-xl px-4 py-3 text-theme-text focus:outline-none focus:border-theme-accent focus:ring-1 focus:ring-theme-accent transition-all"
-                  placeholder="AIzaSy..."
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button 
-                  onClick={handleTestAI}
-                  disabled={isTestingAI}
-                  className="px-4 py-2 bg-theme-bg border border-theme-border rounded-lg text-sm font-medium hover:bg-theme-card transition-colors disabled:opacity-50 flex items-center gap-2"
-                >
-                  {isTestingAI ? (
-                    <span className="w-4 h-4 border-2 border-theme-accent border-t-transparent rounded-full animate-spin"></span>
-                  ) : (
-                    <span className="material-symbols-outlined text-[18px]">verified</span>
-                  )}
-                  Проверить ключ
-                </button>
-                {aiTestResult && (
-                  <span className={`text-xs font-medium ${aiTestResult.success ? 'text-theme-success' : 'text-red-500'} animate-in fade-in slide-in-from-left-2`}>
-                    {aiTestResult.message}
-                  </span>
-                )}
-              </div>
-              <Accordion title="Инструкция для Gemini">
-                <div className="text-sm text-theme-muted space-y-3">
-                  <ol className="list-decimal list-inside space-y-2">
-                    <li>Зайдите в <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-theme-accent hover:underline">Google AI Studio</a>.</li>
-                    <li>Войдите с Google-аккаунтом.</li>
-                    <li>Нажмите <strong>Create API key</strong> (создайте новый проект или выберите существующий).</li>
-                    <li>Скопируйте ключ и вставьте в поле выше.</li>
-                  </ol>
-                  <p className="text-xs italic pt-1">Модель по умолчанию: <code>gemini-2.5-flash-lite</code>. Это самый быстрый и стабильный вариант.</p>
-                </div>
-              </Accordion>
-            </div>
-          ) : (
-            <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2">
-              <div>
-                <label className="block text-sm font-medium text-theme-text mb-2">API Key (OpenRouter / OpenAI)</label>
-                <input 
-                  type="password" 
-                  value={openaiKey}
-                  onChange={e => setOpenaiKey(e.target.value)}
-                  className="w-full bg-theme-bg border-theme-border border rounded-xl px-4 py-3 text-theme-text focus:outline-none focus:border-theme-accent focus:ring-1 focus:ring-theme-accent transition-all"
-                  placeholder="sk-or-v1-..."
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-theme-text mb-2">Base URL</label>
+          {aiProvider === 'openai' && (
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4 pt-2">
+              <div className="relative">
+                <label className="text-[10px] font-black uppercase tracking-widest text-theme-muted mb-2 block px-1">Base URL</label>
                 <input 
                   type="url" 
                   value={openaiUrl}
                   onChange={e => setOpenaiUrl(e.target.value)}
-                  className="w-full bg-theme-bg border-theme-border border rounded-xl px-4 py-3 text-theme-text focus:outline-none focus:border-theme-accent focus:ring-1 focus:ring-theme-accent transition-all"
+                  className="w-full bg-theme-text/2 border border-theme-text/10 rounded-xl px-4 py-4 text-sm focus:outline-none focus:border-theme-accent transition-all"
                   placeholder="https://openrouter.ai/api/v1"
                 />
               </div>
-              <div>
-                <label className="block text-sm font-medium text-theme-text mb-2">Model Identifier</label>
+              <div className="relative">
+                <label className="text-[10px] font-black uppercase tracking-widest text-theme-muted mb-2 block px-1">Модель</label>
                 <input 
                   type="text" 
                   value={openaiModel}
                   onChange={e => setOpenaiModel(e.target.value)}
-                  className="w-full bg-theme-bg border-theme-border border rounded-xl px-4 py-3 text-theme-text focus:outline-none focus:border-theme-accent focus:ring-1 focus:ring-theme-accent transition-all"
+                  className="w-full bg-theme-text/2 border border-theme-text/10 rounded-xl px-4 py-4 text-sm focus:outline-none focus:border-theme-accent transition-all"
                   placeholder="google/gemini-2.0-flash-exp:free"
                 />
               </div>
+            </motion.div>
+          )}
 
-              <div className="flex items-center gap-3">
-                <button 
-                  onClick={handleTestAI}
-                  disabled={isTestingAI}
-                  className="px-4 py-2 bg-theme-bg border border-theme-border rounded-lg text-sm font-medium hover:bg-theme-card transition-colors disabled:opacity-50 flex items-center gap-2"
-                >
-                  {isTestingAI ? (
-                    <span className="w-4 h-4 border-2 border-theme-accent border-t-transparent rounded-full animate-spin"></span>
-                  ) : (
-                    <span className="material-symbols-outlined text-[18px]">verified</span>
-                  )}
-                  Проверить соединение
-                </button>
-                {aiTestResult && (
-                  <span className={`text-xs font-medium ${aiTestResult.success ? 'text-theme-success' : 'text-red-500'} animate-in fade-in slide-in-from-left-2`}>
-                    {aiTestResult.message}
-                  </span>
+          <div className="flex items-center gap-4 pt-4">
+            <button 
+              onClick={handleTestAI}
+              disabled={isTestingAI}
+              className="px-6 py-3 bg-theme-accent/10 border border-theme-accent/20 rounded-xl text-xs font-black uppercase tracking-widest text-theme-accent hover:bg-theme-accent/20 transition-all disabled:opacity-50 flex items-center gap-2"
+            >
+              {isTestingAI ? (
+                <div className="w-3 h-3 border-2 border-theme-accent border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <Activity className="w-3.5 h-3.5" />
+              )}
+              Проверить соединение
+            </button>
+            {aiTestResult && (
+              <span className={`text-[10px] font-black uppercase tracking-wider ${aiTestResult.success ? 'text-theme-success' : 'text-red-500'} animate-in fade-in slide-in-from-left-2`}>
+                {aiTestResult.message}
+              </span>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <div className="p-5 rounded-2xl bg-theme-accent/5 border border-theme-accent/10 backdrop-blur-md">
+        <div className="flex items-center gap-3 mb-3">
+          <Info className="w-4 h-4 text-theme-accent" />
+          <p className="text-[10px] font-black uppercase tracking-widest">Инструкция</p>
+        </div>
+        <p className="text-xs text-theme-muted leading-relaxed">
+          {aiProvider === 'gemini' 
+            ? "Получите ключ в Google AI Studio. Модель gemini-2.5-flash работает быстрее всего." 
+            : "Рекомендуется OpenRouter для доступа к бесплатным моделям (Gemini, Llama)."}
+        </p>
+        <a 
+          href={aiProvider === 'gemini' ? "https://aistudio.google.com/app/apikey" : "https://openrouter.ai/keys"} 
+          target="_blank" 
+          rel="noreferrer"
+          className="inline-flex items-center gap-1.5 text-xs text-theme-accent font-bold hover:underline mt-3"
+        >
+          Открыть панель управления <ExternalLink className="w-3 h-3" />
+        </a>
+      </div>
+    </div>
+  );
+
+  const renderSound = () => (
+    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+      <section>
+        <div className="flex items-center gap-3 mb-6">
+          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Микшер звуков</h3>
+          <Tooltip text="Настройка атмосферы и фоновых частот" />
+        </div>
+
+        <div className="space-y-4">
+          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <p className="text-sm font-bold">Bass Boost & Frequencies</p>
+                <p className="text-[11px] text-theme-muted">Усиление глубоких частот для погружения</p>
+              </div>
+              <Toggle active={false} onChange={() => {}} disabled />
+            </div>
+            <Slider label="Усиление (Hz)" value={40} max={200} onChange={() => {}} />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {sounds.map(sound => (
+              <div key={sound.id} className="flex flex-col gap-3 p-4 rounded-xl bg-theme-text/2 border border-theme-text/5 hover:bg-theme-text/5 transition-all">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <button 
+                      onClick={() => toggleSound(sound.id)}
+                      className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${activeSounds[sound.id]?.isPlaying ? 'bg-theme-accent text-white shadow-[0_0_15px_rgba(var(--color-theme-accent-rgb),0.4)]' : 'bg-theme-text/10 text-theme-muted'}`}
+                    >
+                      <span className="material-symbols-outlined text-[20px]">
+                        {activeSounds[sound.id]?.isPlaying ? 'pause' : 'play_arrow'}
+                      </span>
+                    </button>
+                    <div>
+                      <p className="text-xs font-bold">{sound.name}</p>
+                      <p className="text-[9px] text-theme-muted uppercase tracking-widest">{sound.category}</p>
+                    </div>
+                  </div>
+                  <Toggle active={activeSounds[sound.id]?.isPlaying || false} onChange={() => toggleSound(sound.id)} />
+                </div>
+                {activeSounds[sound.id]?.isPlaying && (
+                  <div className="pt-2">
+                    <Slider 
+                      value={(activeSounds[sound.id]?.volume || 0.5) * 100} 
+                      onChange={(v) => setSoundVolume(sound.id, v / 100)} 
+                    />
+                  </div>
                 )}
               </div>
-              <Accordion title="Инструкция для OpenRouter">
-                <div className="text-sm text-theme-muted space-y-3">
-                  <ol className="list-decimal list-inside space-y-2">
-                    <li>Зайдите на <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="text-theme-accent hover:underline">OpenRouter.ai</a>.</li>
-                    <li>Создайте новый ключ (Keys &rarr; Create Key).</li>
-                    <li>Base URL: укажите <code>https://openrouter.ai/api/v1</code>.</li>
-                    <li>Model: укажите ID модели, например <code>google/gemini-2.0-flash-exp:free</code> для бесплатного использования.</li>
-                  </ol>
-                </div>
-              </Accordion>
-            </div>
-          )}
+            ))}
+          </div>
         </div>
-      </div>
+      </section>
+    </div>
+  );
 
-      <div className="bg-theme-card border border-theme-border rounded-2xl p-6 shadow-sm">
-        <h2 className="text-xl font-bold text-theme-text mb-4">Интеграция с Google Таблицами (Webhook)</h2>
-        <p className="text-theme-muted mb-6 text-sm">
-          Чтобы сохранять данные в свою Google Таблицу на вашем диске, создайте скрипт в Google Apps Script 
-          с функцией <code className="bg-theme-bg px-1 py-0.5 rounded text-theme-accent">doPost(e)</code>, разверните его как веб-приложение 
-          и вставьте полученный URL ниже.
-        </p>
-
-        <div className="space-y-4 mb-6">
-          <div>
-            <label className="block text-sm font-medium text-theme-text mb-2">URL веб-приложения (Webhook)</label>
+  const renderData = () => (
+    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+      <section>
+        <div className="flex items-center gap-3 mb-6">
+          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Облачная синхронизация</h3>
+        </div>
+        
+        <div className="space-y-5">
+          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
+            <label className="text-[10px] font-black uppercase tracking-widest text-theme-muted mb-2 block px-1">Google Sheets Webhook</label>
             <input 
               type="url" 
               value={webhookUrl}
               onChange={e => setWebhookUrl(e.target.value)}
-              className="w-full bg-theme-bg border-theme-border border rounded-xl px-4 py-3 text-theme-text focus:outline-none focus:border-theme-accent focus:ring-1 focus:ring-theme-accent transition-all"
+              className="w-full bg-theme-text/2 border border-theme-text/10 rounded-xl px-4 py-4 text-sm focus:outline-none focus:border-theme-accent transition-all"
               placeholder="https://script.google.com/macros/s/.../exec"
             />
-          </div>
-        </div>
-
-        <Accordion title="Как настроить интеграцию">
-          <div className="mt-4">
-            <ol className="list-decimal list-inside space-y-3 text-theme-muted mb-6 text-sm md:text-base">
-              <li>Создайте новую таблицу на <a href="https://sheets.google.com" target="_blank" rel="noreferrer" className="text-theme-accent hover:underline">sheets.google.com</a>.</li>
-              <li>В верхнем меню таблицы выберите <strong>«Расширения»</strong> &rarr; <strong>«Apps Script»</strong>.</li>
-              <li>Удалите весь код в открывшемся редакторе и вставьте код, приведенный ниже.</li>
-              <li>Нажмите синюю кнопку <strong>«Начать развертывание»</strong> (Deploy) в правом верхнем углу &rarr; <strong>«Новое развертывание»</strong>.</li>
-              <li>Выберите тип <strong>«Веб-приложение»</strong> (кликнув на шестеренку).</li>
-              <li>В поле «У кого есть доступ» (Who has access) <strong>ОБЯЗАТЕЛЬНО</strong> выберите <strong>«Все»</strong> (Anyone).</li>
-              <li>Нажмите <strong>«Начать развертывание»</strong>, предоставьте необходимые разрешения для скрипта.</li>
-              <li>Скопируйте полученный <strong>URL веб-приложения</strong>, вставьте его в поле выше и сохраните.</li>
-            </ol>
-
-            <div className="flex items-center justify-between mb-2">
-              <h4 className="font-semibold text-theme-text">Код для Apps Script:</h4>
+            
+            <div className="flex gap-3 mt-4">
               <button 
-                onClick={handleCopy}
-                className="flex items-center gap-1.5 text-xs font-medium text-theme-accent hover:text-theme-accent/80 transition-colors bg-theme-accent/10 px-2.5 py-1.5 rounded-lg"
+                onClick={handleSave}
+                className="flex-1 py-4 bg-theme-accent text-theme-bg font-black rounded-xl text-xs uppercase tracking-widest shadow-lg shadow-theme-accent/20 hover:scale-[1.02] active:scale-[0.98] transition-all"
               >
-                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied ? 'Скопировано' : 'Копировать код'}
+                {saved ? 'Сохранено!' : 'Сохранить URL'}
+              </button>
+              <button 
+                onClick={handleManualSync}
+                disabled={!webhookUrl || isSyncing}
+                className="flex-1 py-4 bg-theme-text/5 border border-theme-text/10 text-theme-text rounded-xl text-xs font-black uppercase tracking-widest hover:bg-theme-text/10 transition-all disabled:opacity-50"
+              >
+                {isSyncing ? 'Синхрон...' : syncSuccess ? 'Успешно!' : 'Синхронизация'}
               </button>
             </div>
-            <pre className="bg-theme-bg border border-theme-border p-4 rounded-xl text-xs md:text-sm text-theme-muted overflow-x-auto select-all">
-{scriptCode}
-            </pre>
           </div>
-        </Accordion>
-      </div>
 
-      <div className="flex gap-4 sticky bottom-6 bg-theme-card p-4 rounded-2xl border border-theme-border shadow-xl z-10">
-        <button 
-          onClick={handleSave}
-          className="flex-1 bg-theme-accent hover:bg-theme-accent/90 text-white px-5 py-3 rounded-xl font-medium transition-colors shadow-lg shadow-theme-accent/20"
-        >
-          {saved ? 'Настройки сохранены!' : 'Сохранить все настройки'}
-        </button>
-        <button 
-          onClick={handleManualSync}
-          disabled={!webhookUrl || isSyncing}
-          className="flex-1 bg-theme-border hover:bg-theme-border/80 text-theme-text px-5 py-3 rounded-xl font-medium transition-colors disabled:opacity-50"
-        >
-          {isSyncing ? 'Синхронизация...' : syncSuccess ? 'Успешно синхронизировано!' : 'Синхронизировать данные'}
-        </button>
+          <details className="bg-theme-card/30 border border-theme-border/50 rounded-2xl overflow-hidden group">
+            <summary className="flex items-center justify-between p-5 cursor-pointer hover:bg-theme-text/2 transition-colors">
+              <span className="text-sm font-bold flex items-center gap-2">
+                <Info className="w-4 h-4 text-theme-accent" />
+                Как настроить интеграцию?
+              </span>
+              <ChevronRight className="w-4 h-4 group-open:rotate-90 transition-transform" />
+            </summary>
+            <div className="p-5 pt-0 space-y-4 text-xs text-theme-muted leading-relaxed border-t border-theme-border/30">
+              <p>1. Создайте таблицу в <a href="https://sheets.new" target="_blank" rel="noreferrer" className="text-theme-accent hover:underline">Google Sheets</a>.</p>
+              <p>2. В меню выберите: <b>Extensions (Расширения)</b> {'>'} <b>Apps Script</b>.</p>
+              <p>3. Скопируйте код ниже и вставьте его вместо всего содержимого:</p>
+              
+              <div className="relative group/code">
+                <pre className="bg-black/20 p-4 rounded-xl font-mono text-[10px] overflow-x-auto text-theme-text">
+                  {scriptCode}
+                </pre>
+                <button 
+                  onClick={() => {
+                    navigator.clipboard.writeText(scriptCode);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                  }}
+                  className="absolute top-2 right-2 p-2 bg-theme-card/80 border border-theme-border/50 rounded-lg hover:bg-theme-accent hover:text-theme-bg transition-all"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              
+              <p>4. Нажмите <b>Deploy (Развернуть)</b> {'>'} <b>New Deployment</b>.</p>
+              <p>5. Выберите тип <b>Web App</b>. В поле "Who has access" выберите <b>Anyone</b>.</p>
+              <p>6. Скопируйте <b>Web App URL</b> и вставьте его в поле выше.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section>
+        <div className="flex items-center gap-3 mb-6">
+          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Локальное управление</h3>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <button 
+            onClick={handleExportData}
+            className="flex flex-col items-start justify-between p-6 rounded-2xl bg-theme-text/2 border border-theme-text/5 hover:bg-theme-text/5 transition-all group min-h-[140px]"
+          >
+            <div className="w-12 h-12 rounded-xl bg-theme-accent/10 flex items-center justify-center text-theme-accent group-hover:scale-110 transition-transform">
+              <Download className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-sm font-bold">Экспорт JSON</p>
+              <p className="text-[10px] text-theme-muted uppercase tracking-widest font-black mt-1">Резервная копия</p>
+            </div>
+          </button>
+          
+          <button 
+            onClick={() => setShowConfirmReset(true)}
+            className="flex flex-col items-start justify-between p-6 rounded-2xl bg-red-500/5 border border-red-500/10 hover:bg-red-500/10 transition-all group min-h-[140px]"
+          >
+            <div className="w-12 h-12 rounded-xl bg-red-500/10 flex items-center justify-center text-red-500 group-hover:scale-110 transition-transform">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-red-500">Сброс данных</p>
+              <p className="text-[10px] text-red-500/50 uppercase tracking-widest font-black mt-1">Удалить всё</p>
+            </div>
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+
+  const renderGeneral = () => (
+    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+      <section>
+        <div className="flex items-center gap-3 mb-6">
+          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Общие настройки</h3>
+        </div>
+        <div className="space-y-4">
+          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-bold">Уведомления</p>
+                <p className="text-[11px] text-theme-muted">Напоминания о фокусе и завершении задач</p>
+              </div>
+              <Toggle active={true} onChange={() => {}} />
+            </div>
+          </div>
+          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-bold">Язык интерфейса</p>
+                <p className="text-[11px] text-theme-muted">Русский (по умолчанию)</p>
+              </div>
+              <div className="px-3 py-1 bg-theme-text/5 rounded-lg text-[10px] font-black uppercase tracking-widest text-theme-muted">RU</div>
+            </div>
+          </div>
+          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-bold">Версия</p>
+                <p className="text-[11px] text-theme-muted">Focus Moon v2.2 High-End Edition</p>
+              </div>
+              <div className="px-3 py-1 bg-theme-accent/10 rounded-lg text-[10px] font-black uppercase tracking-widest text-theme-accent">Build 2026</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+
+  const renderContent = () => {
+    switch(activeCategory) {
+      case 'atmosphere': return renderAtmosphere();
+      case 'intelligence': return renderIntelligence();
+      case 'sound': return renderSound();
+      case 'data': return renderData();
+      case 'general': return renderGeneral();
+      default: return null;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-theme-bg p-4 md:p-8 xl:p-12 pb-32">
+      <AnimatePresence>
+        {showConfirmReset && (
+          <ConfirmModal 
+            title="Сброс данных" 
+            message="Вы уверены, что хотите удалить все данные? Это действие необратимо." 
+            onConfirm={confirmReset} 
+            onCancel={() => setShowConfirmReset(false)} 
+          />
+        )}
+      </AnimatePresence>
+
+      <div className="max-w-6xl mx-auto">
+        <header className="mb-10 md:mb-16">
+          <motion.div 
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="flex flex-col md:flex-row md:items-end justify-between gap-6"
+          >
+            <div>
+              <div className="flex items-center gap-4 mb-2">
+                <div className="w-12 h-12 rounded-2xl bg-theme-accent/20 flex items-center justify-center text-theme-accent shadow-lg shadow-theme-accent/10">
+                  <SettingsIcon className="w-7 h-7" />
+                </div>
+                <h1 className="text-3xl md:text-5xl font-black tracking-tight uppercase">Настройки</h1>
+              </div>
+              <p className="text-theme-muted font-medium text-sm md:text-base max-w-xl">
+                Центр управления вашим продуктивным пространством.
+              </p>
+            </div>
+            
+            <AnimatePresence>
+              {saved && (
+                <motion.div 
+                  initial={{ opacity: 0, scale: 0.9, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  className="bg-theme-success/10 text-theme-success px-5 py-2.5 rounded-full text-[10px] font-black uppercase tracking-widest border border-theme-success/20 flex items-center gap-2"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  Все изменения сохранены
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        </header>
+
+        <div className="flex flex-col xl:flex-row gap-8">
+          {/* Navigation Sidebar */}
+          <aside className={`xl:w-80 flex-shrink-0 ${isMobileDetail ? 'hidden xl:block' : 'block'}`}>
+            <div className="grid grid-cols-1 gap-2.5">
+              {CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  onClick={() => {
+                    setActiveCategory(cat.id);
+                    if (window.innerWidth < 1280) setIsMobileDetail(true);
+                  }}
+                  className={`group w-full flex items-center justify-between p-4 md:p-5 rounded-[1.5rem] transition-all relative overflow-hidden ${
+                    activeCategory === cat.id 
+                      ? 'bg-theme-accent text-theme-bg shadow-xl shadow-theme-accent/20 scale-[1.02]' 
+                      : 'bg-theme-card/30 border border-theme-border/30 hover:bg-theme-card/60 text-theme-muted hover:text-theme-text'
+                  }`}
+                >
+                  <div className="flex items-center gap-4">
+                    <div className={`w-10 h-10 md:w-12 md:h-12 rounded-xl flex items-center justify-center transition-all ${
+                      activeCategory === cat.id ? 'bg-theme-bg text-theme-accent' : 'bg-theme-text/5 text-theme-muted group-hover:bg-theme-text/10'
+                    }`}>
+                      <cat.icon className="w-5 h-5 md:w-6 md:h-6" />
+                    </div>
+                    <span className="font-black text-xs md:text-sm uppercase tracking-widest">{cat.label}</span>
+                  </div>
+                  <ChevronRight className={`w-4 h-4 transition-transform ${activeCategory === cat.id ? 'translate-x-1' : 'opacity-30 group-hover:opacity-100'}`} />
+                </button>
+              ))}
+            </div>
+          </aside>
+
+          {/* Main Content Area */}
+          <main className={`flex-1 ${!isMobileDetail && window.innerWidth < 1280 ? 'hidden xl:block' : 'block'}`}>
+            <div className="xl:hidden mb-6">
+              <button 
+                onClick={() => setIsMobileDetail(false)}
+                className="flex items-center gap-2 text-theme-accent font-black text-[10px] uppercase tracking-widest"
+              >
+                <ChevronRight className="w-4 h-4 rotate-180" /> Вернуться назад
+              </button>
+            </div>
+
+            <div className="bg-theme-card/20 backdrop-blur-3xl border border-theme-border/20 rounded-[2.5rem] p-6 md:p-12 min-h-[600px] relative overflow-hidden shadow-2xl">
+              <div className="absolute top-0 right-0 w-64 h-64 bg-theme-accent/5 blur-[100px] rounded-full -translate-y-1/2 translate-x-1/2 pointer-events-none" />
+              
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeCategory}
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
+                >
+                  <div className="mb-10">
+                    <h2 className="text-3xl md:text-4xl font-black tracking-tight flex items-center gap-4">
+                      {CATEGORIES.find(c => c.id === activeCategory)?.label}
+                    </h2>
+                  </div>
+                  {renderContent()}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </main>
+        </div>
       </div>
+    </div>
+  );
+}
+
+// Sub-components
+function Toggle({ active, onChange, disabled = false }: { active: boolean, onChange: (v: boolean) => void, disabled?: boolean }) {
+  return (
+    <button 
+      onClick={() => !disabled && onChange(!active)}
+      className={`w-14 h-8 rounded-full relative transition-all ${active ? 'bg-theme-accent shadow-[0_0_15px_rgba(var(--color-theme-accent-rgb),0.3)]' : 'bg-theme-text/10'} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+    >
+      <motion.div 
+        animate={{ x: active ? 28 : 4 }}
+        className="absolute top-1 w-6 h-6 bg-white rounded-full shadow-md"
+      />
+    </button>
+  );
+}
+
+function Slider({ label, value, max = 100, onChange }: { label?: string, value: number, max?: number, onChange: (v: number) => void }) {
+  return (
+    <div className="w-full">
+      {label && (
+        <div className="flex justify-between items-center mb-3">
+          <span className="text-[10px] font-black uppercase tracking-widest text-theme-muted">{label}</span>
+          <span className="text-[10px] font-black text-theme-accent">{Math.round(value)}%</span>
+        </div>
+      )}
+      <div className="relative h-1.5 w-full bg-theme-text/5 rounded-full overflow-hidden border border-theme-text/5">
+        <div 
+          className="absolute top-0 left-0 h-full bg-theme-accent transition-all duration-300" 
+          style={{ width: `${(value / max) * 100}%` }} 
+        />
+        <input 
+          type="range"
+          min="0"
+          max={max}
+          value={value}
+          onChange={(e) => onChange(parseInt(e.target.value))}
+          className="absolute top-0 left-0 w-full h-full opacity-0 cursor-pointer z-10"
+        />
+      </div>
+    </div>
+  );
+}
+
+function Tooltip({ text }: { text: string }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative inline-block">
+      <button 
+        onMouseEnter={() => setShow(true)}
+        onMouseLeave={() => setShow(false)}
+        onClick={() => setShow(!show)}
+        className="w-5 h-5 rounded-full bg-theme-text/5 flex items-center justify-center text-theme-muted hover:text-theme-accent hover:bg-theme-accent/5 transition-all"
+      >
+        <Info className="w-3 h-3" />
+      </button>
+      <AnimatePresence>
+        {show && (
+          <motion.div 
+            initial={{ opacity: 0, y: 10, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.95 }}
+            className="absolute bottom-full left-1/2 -translate-x-1/2 mb-4 w-56 p-4 bg-theme-card/95 backdrop-blur-2xl border border-theme-border/50 rounded-2xl shadow-2xl z-[100] text-[11px] font-medium leading-relaxed pointer-events-none"
+          >
+            {text}
+            <div className="absolute top-full left-1/2 -translate-x-1/2 border-8 border-transparent border-t-theme-card" />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

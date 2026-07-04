@@ -5,7 +5,7 @@ import { InboxItem } from '../types';
 export default function Inbox({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const [items, setItems] = useState<InboxItem[]>(() => {
     try {
-      const saved = localStorage.getItem('focusflow_inbox');
+      const saved = localStorage.getItem('focusmoon_inbox');
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
@@ -17,7 +17,7 @@ export default function Inbox({ isOpen, onClose }: { isOpen: boolean; onClose: (
   useEffect(() => {
     const handleUpdate = () => {
       try {
-        const saved = localStorage.getItem('focusflow_inbox');
+        const saved = localStorage.getItem('focusmoon_inbox');
         if (saved) {
           setItems(JSON.parse(saved));
         }
@@ -25,12 +25,12 @@ export default function Inbox({ isOpen, onClose }: { isOpen: boolean; onClose: (
         // ignore
       }
     };
-    window.addEventListener('focusflow_inbox_updated', handleUpdate);
-    return () => window.removeEventListener('focusflow_inbox_updated', handleUpdate);
+    window.addEventListener('focusmoon_inbox_updated', handleUpdate);
+    return () => window.removeEventListener('focusmoon_inbox_updated', handleUpdate);
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('focusflow_inbox', JSON.stringify(items));
+    localStorage.setItem('focusmoon_inbox', JSON.stringify(items));
   }, [items]);
 
   useEffect(() => {
@@ -136,49 +136,68 @@ export default function Inbox({ isOpen, onClose }: { isOpen: boolean; onClose: (
               </button>
             </form>
 
-            <div className="flex-1 overflow-y-auto space-y-2">
-              {items.length === 0 ? (
-                <div className="text-center py-8 text-theme-muted text-sm">
-                  Инбокс пуст. Запишите сюда свои мысли.
-                </div>
-              ) : (
-                items.map(item => (
-                  <div key={item.id} className="flex items-start gap-3 p-3 rounded-lg hover:bg-theme-bg-bg group transition-colors">
-                    <span className="material-symbols-outlined text-slate-400 mt-0.5 text-sm">notes</span>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm text-theme-text break-words">{item.text}</p>
-                      {item.metadata && (Object.keys(item.metadata).length > 0) && (
-                        <div className="flex flex-wrap gap-1.5 mt-2">
-                          {item.metadata.date && (
-                            <span className="inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500">
-                              <span className="material-symbols-outlined text-[10px]">event</span>
-                              {item.metadata.date}
-                            </span>
-                          )}
-                          {item.metadata.energy && (
-                            <span className="inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-500">
-                              <span className="material-symbols-outlined text-[10px]">bolt</span>
-                              {item.metadata.energy}
-                            </span>
-                          )}
-                          {item.metadata.category && (
-                            <span className="inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-500">
-                              <span className="material-symbols-outlined text-[10px]">folder</span>
-                              {item.metadata.category}
-                            </span>
-                          )}
-                        </div>
-                      )}
+            <div className="flex-1 overflow-y-auto space-y-2 custom-scrollbar pr-1">
+              <AnimatePresence initial={false}>
+                {items.length === 0 ? (
+                  <motion.div 
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    className="text-center py-12"
+                  >
+                    <div className="w-16 h-16 bg-theme-bg rounded-full flex items-center justify-center mx-auto mb-4 text-theme-muted/30">
+                       <span className="material-symbols-outlined text-4xl">inbox</span>
                     </div>
-                    <button 
-                      onClick={() => handleDelete(item.id)}
-                      className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-500 transition-opacity"
+                    <p className="text-theme-muted text-sm italic">Инбокс пуст. Запишите сюда свои мысли.</p>
+                  </motion.div>
+                ) : (
+                  items.map((item, index) => (
+                    <motion.div 
+                      key={item.id} 
+                      layout
+                      initial={{ opacity: 0, x: -20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: 20, scale: 0.95 }}
+                      transition={{ duration: 0.2, delay: index * 0.03 }}
+                      className="flex items-start gap-3 p-4 rounded-2xl hover:bg-theme-bg/50 group transition-all border border-transparent hover:border-theme-border/50"
                     >
-                      <span className="material-symbols-outlined text-sm">delete</span>
-                    </button>
-                  </div>
-                ))
-              )}
+                      <div className="w-8 h-8 rounded-lg bg-theme-bg flex items-center justify-center shrink-0 text-theme-muted group-hover:text-theme-accent transition-colors">
+                        <span className="material-symbols-outlined text-lg">notes</span>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm text-theme-text break-words leading-relaxed">{item.text}</p>
+                        {item.metadata && (Object.keys(item.metadata).length > 0) && (
+                          <div className="flex flex-wrap gap-1.5 mt-2.5">
+                            {item.metadata.date && (
+                              <span className="inline-flex items-center gap-1.5 text-[9px] uppercase font-bold tracking-wider px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-500 border border-blue-500/20">
+                                <span className="material-symbols-outlined text-[12px]">event</span>
+                                {item.metadata.date}
+                              </span>
+                            )}
+                            {item.metadata.energy && (
+                              <span className="inline-flex items-center gap-1.5 text-[9px] uppercase font-bold tracking-wider px-2.5 py-1 rounded-lg bg-orange-500/10 text-orange-500 border border-orange-500/20">
+                                <span className="material-symbols-outlined text-[12px]">bolt</span>
+                                {item.metadata.energy}
+                              </span>
+                            )}
+                            {item.metadata.category && (
+                              <span className="inline-flex items-center gap-1.5 text-[9px] uppercase font-bold tracking-wider px-2.5 py-1 rounded-lg bg-purple-500/10 text-purple-500 border border-purple-500/20">
+                                <span className="material-symbols-outlined text-[12px]">folder</span>
+                                {item.metadata.category}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <button 
+                        onClick={() => handleDelete(item.id)}
+                        className="opacity-0 group-hover:opacity-100 p-2 rounded-xl text-theme-muted hover:text-red-500 hover:bg-red-500/10 transition-all"
+                      >
+                        <span className="material-symbols-outlined text-lg">delete</span>
+                      </button>
+                    </motion.div>
+                  ))
+                )}
+              </AnimatePresence>
             </div>
           </motion.div>
         </>

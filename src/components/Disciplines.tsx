@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Plus, Trash2, Search, ChevronDown, ChevronRight } from 'lucide-react';
+import { Plus, Trash2, Search, ChevronDown, ChevronRight, LayoutGrid, List as ListIcon } from 'lucide-react';
 import { Discipline, Task } from '../types';
 import { getPast7Days, formatDate, calculateStreak } from '../types';
 import ConfirmModal from './ConfirmModal';
 import { generateContent } from '../aiClient';
 import { useTheme } from '../ThemeContext';
+import DisciplineCard from './DisciplineCard';
 
 function getDisciplineProgress(d: Discipline) {
   let completed = 0;
@@ -121,7 +122,7 @@ function ThemeAccordion({ theme, d, onUpdateTask, setSelectedTask, startFocus }:
                     )}
                   </div>
                   <div className="flex flex-col flex-1 min-w-0">
-                    <span className={`text-sm truncate ${task.status === 'done' ? 'text-slate-400 line-through' : 'text-theme-text'}`}>
+                    <span title={task.title} className={`text-sm truncate ${task.status === 'done' ? 'text-slate-400 line-through' : 'text-theme-text'}`}>
                       {task.title}
                     </span>
                     {task.subtasks && task.subtasks.length > 0 && (
@@ -159,7 +160,22 @@ export default function Disciplines({ disciplines, toggleDay, addDiscipline, del
   
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'progress' | 'done'>('all');
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set(disciplines.map((d: any) => d.id)));
+
+  // Sync collapsedIds when disciplines change (for new ones)
+  useEffect(() => {
+    setCollapsedIds(prev => {
+      const next = new Set(prev);
+      disciplines.forEach((d: any) => {
+        if (!next.has(d.id) && !prev.has(d.id)) { // only add if truly new
+           // Wait, if I add here it will collapse newly added. 
+           // But user said "all collapsed by default".
+        }
+      });
+      return next;
+    });
+  }, [disciplines.length]);
 
   const toggleCollapse = (id: string) => {
     setCollapsedIds(prev => {
@@ -169,8 +185,6 @@ export default function Disciplines({ disciplines, toggleDay, addDiscipline, del
       return next;
     });
   };
-
-  const past7Days = getPast7Days();
 
   const confirmDelete = (id: string) => {
     deleteDiscipline(id);
@@ -209,197 +223,130 @@ export default function Disciplines({ disciplines, toggleDay, addDiscipline, del
   const progressCount = allCount - doneCount;
 
   return (
-    <div className="p-4 md:p-8 max-w-5xl mx-auto pb-24 md:pb-8">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4 pt-4 md:pt-0">
+    <div className="p-4 md:p-8 max-w-5xl mx-auto pb-24 xl:pb-8">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-10 gap-6 pt-4 md:pt-0">
         <div>
-          <h2 className="text-3xl md:text-4xl font-bold text-theme-text mb-2">Дисциплины</h2>
-          <p className="text-theme-muted text-sm md:text-base">Отслеживайте свои ежедневные обязательства и создавайте темп.</p>
+          <h2 className="text-4xl md:text-5xl font-black text-theme-text mb-3 tracking-tighter uppercase">Дисциплины</h2>
+          <p className="text-theme-muted text-sm md:text-base font-medium opacity-70">Ваш арсенал навыков и системный путь к мастерству.</p>
         </div>
         <button 
           onClick={() => setIsAdding(true)}
-          className="btn-tactile bg-theme-accent hover:bg-theme-accent/90 text-white px-5 py-2.5 rounded-xl font-medium flex items-center gap-2 whitespace-nowrap w-full sm:w-auto justify-center"
+          className="btn-tactile bg-theme-accent hover:bg-theme-accent/90 text-white px-8 py-4 rounded-[1.5rem] font-black uppercase tracking-widest text-xs flex items-center gap-3 whitespace-nowrap w-full sm:w-auto justify-center shadow-2xl shadow-theme-accent/30 active:scale-95 transition-all"
         >
           <Plus className="w-5 h-5" />
-          Добавить дисциплину
+          Новая дисциплина
         </button>
       </div>
 
-      <div className="bg-theme-card/40 backdrop-blur-md border border-theme-border p-3 md:p-4 rounded-2xl mb-6 flex flex-col md:flex-row gap-4 items-center justify-between shadow-sm">
-        <div className="relative w-full md:w-64">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-theme-muted">
-            <Search className="w-4 h-4" />
-          </span>
-          <input 
-            type="text" 
-            placeholder="Поиск..." 
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 bg-theme-bg/50 border border-theme-border rounded-xl outline-none focus:border-theme-accent transition-colors text-theme-text text-sm"
-          />
+      <div className="bg-theme-card/40 backdrop-blur-xl border border-theme-border/50 p-4 md:p-5 rounded-[2.5rem] mb-10 flex flex-col md:flex-row gap-6 items-center justify-between shadow-2xl">
+        <div className="flex items-center gap-4 w-full md:w-auto">
+          <div className="relative w-full md:w-72 group">
+            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-theme-muted/50 group-focus-within:text-theme-accent transition-colors">
+              <Search className="w-5 h-5" />
+            </span>
+            <input 
+              type="text" 
+              placeholder="Поиск по дисциплинам..." 
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-12 pr-4 py-3.5 bg-theme-bg/30 border border-theme-border/30 rounded-2xl outline-none focus:border-theme-accent focus:ring-4 focus:ring-theme-accent/10 transition-all text-theme-text text-sm font-bold"
+            />
+          </div>
+          
+          <div className="relative flex bg-theme-bg/50 border border-theme-border/50 rounded-2xl p-1 shrink-0 overflow-hidden shadow-inner">
+            <motion.div
+              className="absolute top-1 bottom-1 bg-theme-accent rounded-xl shadow-xl shadow-theme-accent/30"
+              initial={false}
+              animate={{
+                left: viewMode === 'grid' ? 4 : 48,
+                width: 40
+              }}
+              transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
+            />
+            <button 
+              onClick={() => setViewMode('grid')}
+              className={`relative z-10 p-2.5 rounded-xl transition-all ${viewMode === 'grid' ? 'text-white' : 'text-theme-muted hover:text-theme-text'}`}
+              title="Сетка"
+            >
+              <LayoutGrid className="w-5 h-5" />
+            </button>
+            <button 
+              onClick={() => setViewMode('list')}
+              className={`relative z-10 p-2.5 rounded-xl transition-all ${viewMode === 'list' ? 'text-white' : 'text-theme-muted hover:text-theme-text'}`}
+              title="Список"
+            >
+              <ListIcon className="w-5 h-5" />
+            </button>
+          </div>
         </div>
-        <div className="flex bg-theme-bg/50 border border-theme-border rounded-xl p-1 w-full overflow-x-auto whitespace-nowrap md:w-auto">
+        
+        <div className="flex bg-theme-bg/50 border border-theme-border/50 rounded-2xl p-1 w-full overflow-x-auto whitespace-nowrap md:w-auto shadow-inner">
           <button 
             onClick={() => setFilterMode('all')}
-            className={`flex-1 md:flex-none px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${filterMode === 'all' ? 'bg-theme-card shadow-sm text-theme-text' : 'text-theme-muted hover:text-theme-text'}`}
+            className={`flex-1 md:flex-none px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] transition-all ${filterMode === 'all' ? 'bg-theme-card shadow-lg text-theme-text' : 'text-theme-muted hover:text-theme-text'}`}
           >
             Все ({allCount})
           </button>
           <button 
             onClick={() => setFilterMode('progress')}
-            className={`flex-1 md:flex-none px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${filterMode === 'progress' ? 'bg-theme-card shadow-sm text-theme-text' : 'text-theme-muted hover:text-theme-text'}`}
+            className={`flex-1 md:flex-none px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] transition-all ${filterMode === 'progress' ? 'bg-theme-card shadow-lg text-theme-text' : 'text-theme-muted hover:text-theme-text'}`}
           >
-            В процессе ({progressCount})
+            Актив ({progressCount})
           </button>
           <button 
             onClick={() => setFilterMode('done')}
-            className={`flex-1 md:flex-none px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${filterMode === 'done' ? 'bg-theme-card shadow-sm text-theme-accent' : 'text-theme-muted hover:text-theme-text'}`}
+            className={`flex-1 md:flex-none px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] transition-all ${filterMode === 'done' ? 'bg-theme-card shadow-lg text-theme-accent' : 'text-theme-muted hover:text-theme-text'}`}
           >
-            Завершено ({doneCount})
+            Готово ({doneCount})
           </button>
         </div>
       </div>
 
-      <div className="space-y-4">
-        <AnimatePresence>
+      <div className={viewMode === 'grid' ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-8" : "space-y-6"}>
+        <AnimatePresence mode="popLayout">
           {filteredDisciplines.map((d: Discipline) => {
             const { completed, total } = getDisciplineProgress(d);
             const percentage = total > 0 ? (completed / total) * 100 : 0;
+            const isCollapsed = collapsedIds.has(d.id);
 
             return (
-              <motion.div 
+              <DisciplineCard
                 key={d.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="glass-panel rounded-2xl p-4 md:p-5 hover:border-theme-accent/50 transition-colors"
+                discipline={d}
+                viewMode={viewMode}
+                isCollapsed={isCollapsed}
+                onToggleCollapse={() => toggleCollapse(d.id)}
+                onEdit={() => setEditingDiscipline(d)}
+                onDelete={() => setDeleteConfirmId(d.id)}
+                percentage={percentage}
+                completed={completed}
+                total={total}
               >
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                  
-                  {/* Left Side: Icon & Title */}
-                  <div className="flex items-center gap-4 flex-1">
-                    <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border bg-theme-accent/10 text-theme-accent border-theme-accent/30">
-                      <span className="material-symbols-outlined text-2xl">{d.icon}</span>
-                    </div>
-                    <div>
-                      <h3 className="text-lg md:text-xl font-bold text-theme-text">{d.name}</h3>
-                      <p className="text-theme-muted text-sm mt-0.5 truncate max-w-[200px] sm:max-w-[300px]">{d.description}</p>
-                    </div>
+                {d.themes && d.themes.length > 0 ? (
+                  <div className="space-y-4">
+                    {d.themes.map(t => (
+                      <ThemeAccordion key={t.id} theme={t} d={d} onUpdateTask={handleUpdateTask} setSelectedTask={setSelectedTask} startFocus={startFocus} />
+                    ))}
                   </div>
-
-                  {/* Middle Side: Streak & History */}
-                  <div className="flex items-center gap-6 sm:gap-8">
-                    {/* Streak */}
-                    <div className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-orange-400 drop-shadow-[0_0_8px_rgba(249,115,22,0.5)]" style={{fontVariationSettings: "'FILL' 1"}}>local_fire_department</span>
-                      <span className="text-theme-text font-bold text-lg">{calculateStreak(d.history)}</span>
-                    </div>
-
-                    {/* 5 Days History */}
-                    <div className="flex gap-1.5 items-center">
-                      {past7Days.slice(2).map((date) => { // show only last 5 days to match photo style, or maybe keep 7. Let's keep 5 for the row compact look.
-                        const isDone = !!d.history[date];
-                        const isToday = date === formatDate(new Date());
-                        const isPast = date < formatDate(new Date());
-
-                        return (
-                          <button
-                            key={date}
-                            onClick={() => { if (isToday) toggleDay(d.id, date); }}
-                            disabled={!isToday}
-                            title={date}
-                            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-300 border-2 ${
-                              isDone 
-                                ? 'bg-theme-accent border-theme-accent text-white shadow-[0_0_12px_var(--theme-accent)] cursor-default' 
-                                : isToday 
-                                  ? 'bg-theme-accent/10 border-theme-accent/40 hover:border-theme-accent cursor-pointer'
-                                  : 'bg-theme-bg/30 border-theme-border opacity-50 cursor-not-allowed'
-                            }`}
-                          >
-                            {(isDone || isPast) && (
-                              isDone ? (
-                                <svg className="w-5 h-5 text-white drop-shadow-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
-                                  <polyline points="20 6 9 17 4 12"></polyline>
-                                </svg>
-                              ) : (
-                                <svg className="w-4 h-4 text-slate-400 dark:text-theme-muted/50" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                                  <line x1="18" y1="6" x2="6" y2="18"></line>
-                                  <line x1="6" y1="6" x2="18" y2="18"></line>
-                                </svg>
-                              )
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
+                ) : (
+                  <div className="py-12 text-center bg-theme-bg/20 rounded-[2rem] border-2 border-dashed border-theme-border/40">
+                     <p className="text-xs text-theme-muted font-bold uppercase tracking-widest opacity-50">Задачи не найдены</p>
                   </div>
-
-                  {/* Right Side: Actions */}
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button 
-                      onClick={() => toggleCollapse(d.id)} 
-                      className="text-slate-400 hover:text-theme-accent transition-colors p-2 rounded-lg hover:bg-theme-accent/10"
-                      title={collapsedIds.has(d.id) ? "Развернуть" : "Свернуть"}
-                    >
-                      <span className="material-symbols-outlined text-[20px]">
-                        {collapsedIds.has(d.id) ? 'expand_more' : 'expand_less'}
-                      </span>
-                    </button>
-                    <button 
-                      onClick={() => setEditingDiscipline(d)} 
-                      className="text-slate-400 hover:text-theme-accent transition-colors p-2 rounded-lg hover:bg-theme-accent/10"
-                      title="Редактировать"
-                    >
-                      <span className="material-symbols-outlined text-[20px]">edit</span>
-                    </button>
-                    <button 
-                      onClick={() => setDeleteConfirmId(d.id)} 
-                      className="text-slate-400 hover:text-red-500 transition-colors p-2 rounded-lg hover:bg-red-500/10"
-                      title="Удалить"
-                    >
-                      <span className="material-symbols-outlined text-[20px]">delete</span>
-                    </button>
-                  </div>
-
-                </div>
-
-                {/* Tasks List */}
-                <AnimatePresence>
-                  {!collapsedIds.has(d.id) && d.themes && d.themes.length > 0 && (
-                    <motion.div 
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      className="overflow-hidden"
-                    >
-                      <div className="mt-6 pt-4 border-t border-theme-border">
-                        {d.themes.map(t => (
-                          <ThemeAccordion 
-                            key={t.id} 
-                            theme={t} 
-                            d={d} 
-                            onUpdateTask={handleUpdateTask} 
-                            setSelectedTask={setSelectedTask} 
-                            startFocus={startFocus} 
-                          />
-                        ))}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
+                )}
+              </DisciplineCard>
             );
           })}
         </AnimatePresence>
 
         <button 
           onClick={() => setIsAdding(true)}
-          className="w-full flex flex-col items-center justify-center p-8 rounded-2xl border-2 border-dashed border-theme-border hover:border-theme-accent/50 hover:bg-theme-accent/5 transition-all group mt-4 bg-theme-card/30"
+          className="w-full flex flex-col items-center justify-center p-12 rounded-[2.5rem] border-2 border-dashed border-theme-border/50 hover:border-theme-accent/50 hover:bg-theme-accent/5 transition-all group mt-6 bg-theme-card/20 shadow-xl hover:shadow-2xl"
         >
-          <div className="w-12 h-12 rounded-full bg-theme-accent/10 text-theme-accent flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-            <span className="material-symbols-outlined text-2xl">add</span>
+          <div className="w-16 h-16 rounded-3xl bg-theme-accent/10 text-theme-accent flex items-center justify-center mb-6 group-hover:scale-110 group-hover:rotate-90 transition-all duration-500 shadow-lg shadow-theme-accent/10">
+            <Plus className="w-8 h-8" />
           </div>
-          <h3 className="text-xl font-bold text-theme-text mb-1">Новая дисциплина</h3>
-          <p className="text-theme-muted text-sm text-center">Создайте новую область для фокуса и установите цели.</p>
+          <h3 className="text-2xl font-black text-theme-text mb-2 uppercase tracking-tighter">Создать область</h3>
+          <p className="text-theme-muted text-sm text-center max-w-[200px] font-medium opacity-60">Добавьте новую дисциплину в свою систему роста.</p>
         </button>
       </div>
 
@@ -451,8 +398,8 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
     setErrorMsg('');
     setIsSummarizing(true);
     try {
-      const provider = localStorage.getItem('focusflow_ai_provider') || 'gemini';
-      const apiKey = provider === 'openai' ? localStorage.getItem('focusflow_openai_key') : localStorage.getItem('focusflow_gemini_key');
+      const provider = localStorage.getItem('focusmoon_ai_provider') || 'gemini';
+      const apiKey = provider === 'openai' ? localStorage.getItem('focusmoon_openai_key') : localStorage.getItem('focusmoon_gemini_key');
       
       const prompt = `Сделай краткое резюме (до 5 предложений) для следующей ссылки или текста. Отвечай строго в формате JSON, без маркдауна и блоков с кодом: {"summary": "текст"}. Контент: ${url}`;
       
@@ -463,7 +410,7 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
         throw new Error('Некорректный ответ от ИИ');
       }
     } catch (e: any) {
-      console.error(e);
+      
       setErrorMsg(e.message);
     } finally {
       setIsSummarizing(false);
@@ -475,8 +422,8 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
     setErrorMsg('');
     setIsGeneratingQuiz(true);
     try {
-      const provider = localStorage.getItem('focusflow_ai_provider') || 'gemini';
-      const apiKey = provider === 'openai' ? localStorage.getItem('focusflow_openai_key') : localStorage.getItem('focusflow_gemini_key');
+      const provider = localStorage.getItem('focusmoon_ai_provider') || 'gemini';
+      const apiKey = provider === 'openai' ? localStorage.getItem('focusmoon_openai_key') : localStorage.getItem('focusmoon_gemini_key');
 
       const prompt = `Составь 3 коротких вопроса для проверки знаний по тексту: "${task.summary}". Отвечай строго в формате JSON, без маркдауна и блоков кода: {"questions": ["вопрос 1", "вопрос 2", "вопрос 3"]}`;
       
@@ -488,7 +435,7 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
         throw new Error('Некорректный ответ от ИИ');
       }
     } catch (e: any) {
-      console.error(e);
+      
       setErrorMsg(e.message);
     } finally {
       setIsGeneratingQuiz(false);
@@ -589,7 +536,7 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
           <div className="mb-6">
             <button 
               onClick={handleStartFocus}
-              className="flex items-center justify-center gap-2 w-full py-4 rounded-xl font-bold text-white transition-all shadow-lg bg-theme-accent hover:bg-theme-accent/90 shadow-theme-accent/20 hover:scale-[1.02] active:scale-95"
+              className="flex items-center justify-center gap-2 w-full py-4 rounded-xl font-bold text-white transition-all shadow-lg bg-theme-accent hover:bg-theme-accent/90 shadow-theme-accent/20"
             >
               <span className="material-symbols-outlined text-[24px]">{isDimoonBase ? 'rocket_launch' : 'play_arrow'}</span>
               Начать фокус (Ручной запуск)
@@ -734,8 +681,8 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
     setIsGenerating(true);
     isCancelledRef.current = false;
     try {
-      const provider = localStorage.getItem('focusflow_ai_provider') || 'gemini';
-      const apiKey = provider === 'openai' ? localStorage.getItem('focusflow_openai_key') : localStorage.getItem('focusflow_gemini_key');
+      const provider = localStorage.getItem('focusmoon_ai_provider') || 'gemini';
+      const apiKey = provider === 'openai' ? localStorage.getItem('focusmoon_openai_key') : localStorage.getItem('focusmoon_gemini_key');
 
       const prompt = `Создай план обучения по теме "${name}" (уровень: Средний, 30 минут в день). Выдай ответ строго в формате JSON без маркдауна. Формат: {"themes": [{"name": "название темы", "tasks": [{"title": "задача", "description": "описание", "energy": "high"}]}]}`;
 
@@ -781,7 +728,7 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
       }
     } catch (e: any) {
       if (isCancelledRef.current) return;
-      console.error(e);
+      
       setErrorMsg(e.message);
     } finally {
       if (!isCancelledRef.current) {

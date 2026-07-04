@@ -13,7 +13,6 @@ export async function syncToSheets(data: any, webhookUrl: string): Promise<void>
       throw new Error(`HTTP error! status: ${response.status}`);
     }
   } catch (error) {
-    console.error('Failed to sync to sheets webhook:', error);
     throw error;
   }
 }

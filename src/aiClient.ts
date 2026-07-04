@@ -47,12 +47,12 @@ export async function generateContent(prompt: string, apiKey: string) {
     return { status: "Mock Mode Active", message: "Тестовый режим: неизвестный промпт!" };
   }
 
-  const provider = localStorage.getItem('focusflow_ai_provider') || 'gemini';
+  const provider = localStorage.getItem('focusmoon_ai_provider') || 'gemini';
 
   if (provider === 'openai') {
-    const baseUrl = localStorage.getItem('focusflow_openai_url') || 'https://api.openai.com/v1';
-    const model = localStorage.getItem('focusflow_openai_model') || 'gpt-4o-mini';
-    const openAiKey = localStorage.getItem('focusflow_openai_key') || apiKey;
+    const baseUrl = localStorage.getItem('focusmoon_openai_url') || 'https://api.openai.com/v1';
+    const model = localStorage.getItem('focusmoon_openai_model') || 'gpt-4o-mini';
+    const openAiKey = localStorage.getItem('focusmoon_openai_key') || apiKey;
 
     const response = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
@@ -69,7 +69,11 @@ export async function generateContent(prompt: string, apiKey: string) {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error?.message || `Error communicating with AI API (Status: ${response.status})`);
+      let msg = errorData.error?.message || `Error communicating with AI API (Status: ${response.status})`;
+      if (msg.includes('Incorrect API key')) {
+        msg = 'Неверный API ключ OpenAI. Пожалуйста, проверьте его в настройках.';
+      }
+      throw new Error(msg);
     }
 
     const data = await response.json();
@@ -83,7 +87,6 @@ export async function generateContent(prompt: string, apiKey: string) {
     try {
       return JSON.parse(rawText);
     } catch (e) {
-      console.error('Failed to parse JSON response:', rawText);
       throw new Error('Invalid JSON response from AI');
     }
   }
@@ -108,7 +111,11 @@ export async function generateContent(prompt: string, apiKey: string) {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error?.message || `Error communicating with Gemini API (Status: ${response.status})`);
+    let msg = errorData.error?.message || `Error communicating with Gemini API (Status: ${response.status})`;
+    if (msg.includes('API key not valid')) {
+      msg = 'Неверный API ключ Gemini. Пожалуйста, проверьте его в настройках.';
+    }
+    throw new Error(msg);
   }
 
   const data = await response.json();
@@ -117,7 +124,6 @@ export async function generateContent(prompt: string, apiKey: string) {
   try {
     return JSON.parse(rawText);
   } catch (e) {
-    console.error('Failed to parse JSON response:', rawText);
     throw new Error('Invalid JSON response from AI');
   }
 }

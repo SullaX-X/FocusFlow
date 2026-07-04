@@ -4,16 +4,37 @@ import { Task } from "../types";
 import confetti from "canvas-confetti";
 import { useGlobalAudio, sounds } from "../AudioContext";
 import { useTheme } from "../ThemeContext";
+import { useBrowserEngagement } from "../hooks/useBrowserEngagement";
+import { Telescope } from "lucide-react";
+
+function BreathingText() {
+  const [text, setText] = useState('Вдох');
+
+  useEffect(() => {
+    const cycle = () => {
+      setText('Вдох');
+      setTimeout(() => setText('Задержка'), 4000);
+      setTimeout(() => setText('Выдох'), 8000);
+    };
+    cycle();
+    const interval = setInterval(cycle, 12000);
+    return () => clearInterval(interval);
+  }, []);
+
+  return <>{text}</>;
+}
 
 export default function FocusMode({
   task,
   onClose,
   addFocusMinutes,
+  recordSession,
   focusTrigger,
 }: {
   task: Task | null;
   onClose: () => void;
-  addFocusMinutes: (m: number) => void;
+  addFocusMinutes: (m: number, isOvertime?: boolean) => void;
+  recordSession?: (session: any) => void;
   focusTrigger?: number;
 }) {
   const { theme, actualTheme } = useTheme();
@@ -26,9 +47,12 @@ export default function FocusMode({
   const [isZenLock, setIsZenLock] = useState(false);
   const [surrenderProgress, setSurrenderProgress] = useState(0);
   const [showAudioPlayer, setShowAudioPlayer] = useState(false);
-  const { activeSounds, toggleSound, setSoundVolume, stopAll } = useGlobalAudio();
+  const [isBreathing, setIsBreathing] = useState(false);
+  const [isHoveringTelescope, setIsHoveringTelescope] = useState(false);
+  const { activeSounds, toggleSound, setSoundVolume, setSoundWaveform, stopAll } = useGlobalAudio();
   const [sessionMode, setSessionMode] = useState<'focus' | 'shortBreak' | 'longBreak' | 'test'>('focus');
   const [isIdle, setIsIdle] = useState(false);
+  const [selectedAudioCategory, setSelectedAudioCategory] = useState("Все");
 
   const [pendingMode, setPendingMode] = useState<'focus' | 'shortBreak' | 'longBreak' | 'test' | null>(null);
 
@@ -40,11 +64,27 @@ export default function FocusMode({
     applyModeChange(mode);
   };
 
+  const applyTimeChange = (m: number) => {
+    if (m > 1440) m = 1440;
+    if (m === 3120) m = 30;
+    setTotalTime(m * 60);
+    setTimeLeft(m * 60);
+    elapsedSecondsRef.current = 0;
+    setIsOvertime(false);
+    setIsActive(true);
+    setSessionMode('focus');
+    unlockAudio();
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission();
+    }
+  };
+
   const applyModeChange = (mode: 'focus' | 'shortBreak' | 'longBreak' | 'test') => {
     setPendingMode(null);
     setSessionMode(mode);
-    setIsActive(false);
+    setIsActive(true);
     setIsOvertime(false);
+    elapsedSecondsRef.current = 0;
     if (mode === 'focus') {
       setTotalTime(25 * 60);
       setTimeLeft(25 * 60);
@@ -57,6 +97,10 @@ export default function FocusMode({
     } else if (mode === 'test') {
       setTotalTime(10);
       setTimeLeft(10);
+    }
+    
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission();
     }
   };
 
@@ -90,7 +134,11 @@ export default function FocusMode({
   const surrenderIntervalRef = useRef<number | null>(null);
   const idleTimerRef = useRef<number | null>(null);
   const elapsedSecondsRef = useRef<number>(0);
+  const lastTickRef = useRef<number>(0);
   const distractionTimerRef = useRef<number | null>(null);
+  const sessionStartTimeRef = useRef<string>(new Date().toISOString());
+  const hasPausedRef = useRef<boolean>(false);
+  const totalSessionMinutesRef = useRef<number>(0);
 
   const radius = 160;
   const stroke = 12;
@@ -123,22 +171,37 @@ export default function FocusMode({
     };
   }, []);
 
-  const [presets, setPresets] = useState<number[]>([15, 25, 30, 60]);
+  const [presets, setPresets] = useState<number[]>([15, 30, 60]);
   const [isEditingTime, setIsEditingTime] = useState(false);
   const [timeInput, setTimeInput] = useState("");
   const [isEditingPresets, setIsEditingPresets] = useState(false);
   const [presetsInput, setPresetsInput] = useState("");
+  const audioRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem("focusflow_presets");
+    const handleClickOutside = (event: MouseEvent) => {
+      if (audioRef.current && !audioRef.current.contains(event.target as Node)) {
+        setShowAudioPlayer(false);
+      }
+    };
+    if (showAudioPlayer) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [showAudioPlayer]);
+
+  useEffect(() => {
+    const saved = localStorage.getItem("focusmoon_presets");
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (parsed.includes(3120)) {
-          setPresets([15, 25, 30, 60]);
+        if (parsed.includes(3120) || JSON.stringify(parsed) === JSON.stringify([15, 25, 30, 60])) {
+          setPresets([15, 30, 60]);
           localStorage.setItem(
-            "focusflow_presets",
-            JSON.stringify([15, 25, 30, 60]),
+            "focusmoon_presets",
+            JSON.stringify([15, 30, 60]),
           );
         } else {
           setPresets(parsed);
@@ -161,7 +224,7 @@ export default function FocusMode({
     parsed = parsed.map((n) => (n === 3120 ? 30 : n > 1440 ? 1440 : n));
     if (parsed.length > 0) {
       setPresets(parsed);
-      localStorage.setItem("focusflow_presets", JSON.stringify(parsed));
+      localStorage.setItem("focusmoon_presets", JSON.stringify(parsed));
     }
     setIsEditingPresets(false);
   };
@@ -176,6 +239,12 @@ export default function FocusMode({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isEasterEgg]);
+
+  useEffect(() => {
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(console.error);
+    }
+  }, []);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -210,21 +279,33 @@ export default function FocusMode({
   useEffect(() => {
     let interval: number;
     if (isActive) {
+      lastTickRef.current = Date.now();
       interval = window.setInterval(() => {
-        elapsedSecondsRef.current += 1;
-        if (elapsedSecondsRef.current >= 60) {
-          addFocusMinutes(1);
-          elapsedSecondsRef.current = 0;
-        }
+        const now = Date.now();
+        const delta = now - lastTickRef.current;
+        const secondsPassed = Math.floor(delta / 1000);
+        
+        if (secondsPassed >= 1) {
+          lastTickRef.current += secondsPassed * 1000;
+          
+          elapsedSecondsRef.current += secondsPassed;
+          if (elapsedSecondsRef.current >= 60) {
+            const minutesToAdd = Math.floor(elapsedSecondsRef.current / 60);
+            addFocusMinutes(minutesToAdd, isOvertime);
+            totalSessionMinutesRef.current += minutesToAdd;
+            elapsedSecondsRef.current = elapsedSecondsRef.current % 60;
+          }
 
-        if (!isOvertime) {
-          setTimeLeft((prev) => {
-            if (prev <= 1) return 0;
-            return prev - 1;
-          });
-        } else {
-          // Count up
-          setTimeLeft((prev) => prev + 1);
+          if (!isOvertime) {
+            setTimeLeft((prev) => {
+              const newTime = prev - secondsPassed;
+              if (newTime <= 0) return 0;
+              return newTime;
+            });
+          } else {
+            // Count up for overtime
+            setTimeLeft((prev) => prev + secondsPassed);
+          }
         }
       }, 1000);
     }
@@ -234,14 +315,35 @@ export default function FocusMode({
   useEffect(() => {
     if (timeLeft === 0 && !isOvertime && isActive) {
       setIsOvertime(true);
+      stopAll(); // Stop all atmosphere sounds to focus on the gong/notification
+      setShowTimeUpAlert(true);
+      
+      // Request permission again if it was default before
+      if ("Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission();
+      }
+
+      if ("Notification" in window && Notification.permission === "granted") {
+        new Notification("Время вышло!", { 
+          body: "Пора сделать перерыв или продолжить работу.",
+          icon: "/favicon.ico",
+          silent: false 
+        });
+      }
+
+      if (navigator.vibrate) {
+        navigator.vibrate([500, 200, 500]);
+      }
+
       if (endAudioRef.current) {
-        endAudioRef.current.volume = 0.5;
+        endAudioRef.current.volume = 0.7; // Slightly louder
         endAudioRef.current
           .play()
           .catch((e) => console.warn("Gong play failed", e));
       }
+
       if (isDimoon) {
-        const duration = 3000;
+        const duration = 5000; // Longer celebration
         const animationEnd = Date.now() + duration;
         const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 3000 };
         const randomInRange = (min: number, max: number) => Math.random() * (max - min) + min;
@@ -268,7 +370,7 @@ export default function FocusMode({
         confetti({ particleCount: 200, spread: 100, origin: { y: 0.5 } });
       }
     }
-  }, [timeLeft, isOvertime, isActive]);
+  }, [timeLeft, isOvertime, isActive, stopAll, isDimoon, isDimoonBlue]);
 
   // Request Fullscreen on Zen Lock
   useEffect(() => {
@@ -286,8 +388,21 @@ export default function FocusMode({
   }, [isZenLock]);
 
   const [isMinimized, setIsMinimized] = useState(false);
+  const isDraggingTimerRef = useRef(false);
+  const [showTimeUpAlert, setShowTimeUpAlert] = useState(false);
 
-  // If task changes (user clicks "start focus" from somewhere else while minimized), un-minimize it
+  // If task changes or time is up, un-minimize it
+  useEffect(() => {
+    if (showTimeUpAlert) {
+      setIsMinimized(false);
+      // Ensure sound plays if it didn't play in the minimized block
+      if (endAudioRef.current && endAudioRef.current.paused) {
+        endAudioRef.current.volume = 0.7;
+        endAudioRef.current.play().catch(e => console.warn("Delayed gong failed", e));
+      }
+    }
+  }, [showTimeUpAlert]);
+
   useEffect(() => {
     setIsMinimized(false);
   }, [focusTrigger, task?.id]);
@@ -295,19 +410,53 @@ export default function FocusMode({
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
 
+  useBrowserEngagement({ 
+    isActive, 
+    minutes: Math.abs(minutes), 
+    seconds: Math.abs(seconds), 
+    actualTheme 
+  });
+
   const toggleTimer = () => {
-    if (!isActive) unlockAudio();
+    if (isActive) {
+      hasPausedRef.current = true;
+    } else {
+      unlockAudio();
+      if ("Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission();
+      }
+    }
     setIsActive(!isActive);
   };
   const resetTimer = () => {
     setIsActive(false);
     setIsOvertime(false);
     setTimeLeft(totalTime);
+    elapsedSecondsRef.current = 0;
+  };
+
+  const handleClose = () => {
+    if (totalSessionMinutesRef.current > 0 && recordSession) {
+      const now = new Date();
+      const isEarlyMorning = now.getHours() < 9;
+      
+      recordSession({
+        id: `session_${Date.now()}`,
+        startTime: sessionStartTimeRef.current,
+        duration: totalSessionMinutesRef.current,
+        disciplineId: task ? task.disciplineId : 'free',
+        isDeepWork: !hasPausedRef.current,
+        energy: 'high', // Default
+        isEarlyMorning,
+        taskTitle: task ? task.title : 'Свободная сессия'
+      });
+    }
+    onClose();
   };
 
   const handleSurrenderStart = () => {
     if (!isZenLock) {
-      onClose();
+      handleClose();
       return;
     }
     setSurrenderProgress(0);
@@ -325,9 +474,9 @@ export default function FocusMode({
 
   useEffect(() => {
     if (surrenderProgress >= 100) {
-      onClose();
+      handleClose();
     }
-  }, [surrenderProgress, onClose]);
+  }, [surrenderProgress]);
 
   const handleSurrenderEnd = () => {
     if (surrenderIntervalRef.current) {
@@ -338,55 +487,211 @@ export default function FocusMode({
     }
   };
 
-  if (isMinimized) {
-    return (
-      <motion.div
-        initial={{ opacity: 0, y: 50, scale: 0.9 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 right-4 md:right-6 bg-theme-card border border-theme-border p-4 rounded-2xl shadow-2xl z-[999] flex items-center gap-4 cursor-pointer hover:border-theme-accent transition-colors group"
-        onClick={() => setIsMinimized(false)}
-      >
-        <div className="flex flex-col">
-          <span className="text-xs text-theme-muted font-medium max-w-[150px] truncate">
-            {task ? task.title : "Свободная сессия"}
-          </span>
-          <div className="text-2xl font-mono font-bold text-theme-text tabular-nums tracking-tighter">
-            {String(minutes).padStart(2, "0")}:
-            {String(seconds).padStart(2, "0")}
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleTimer();
-            }}
-            className="w-10 h-10 bg-theme-accent/10 dark:bg-theme-accent/100/20 hover:bg-theme-accent/20 dark:hover:bg-theme-accent/100/30 text-theme-accent  rounded-full flex items-center justify-center transition-colors"
-          >
-            <span className="material-symbols-outlined">
-              {isActive ? "pause" : "play_arrow"}
-            </span>
-          </button>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            className="w-8 h-8 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-full flex items-center justify-center transition-colors"
-          >
-            <span className="material-symbols-outlined text-sm">close</span>
-          </button>
-        </div>
-      </motion.div>
-    );
-  }
-
   return (
-    <div className={`fixed inset-0 bg-theme-bg text-theme-text z-[999] flex flex-col p-6 overflow-hidden ${isDimoon ? 'shadow-[inset_0_0_150px_rgba(253,224,71,0.03)]' : ''}`}>
+    <>
+      <audio
+        ref={endAudioRef}
+        src="https://raw.githubusercontent.com/freeCodeCamp/cdn/master/build/testable-projects-fcc/audio/BeepSound.wav"
+        preload="auto"
+      />
+      {isMinimized ? (
+        <>
+          <AnimatePresence>
+            {showTimeUpAlert && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[2000] flex items-center justify-center bg-theme-bg/80 backdrop-blur-md p-6"
+              >
+                <motion.div
+                  initial={{ scale: 0.9, y: 20 }}
+                  animate={{ scale: 1, y: 0 }}
+                  className="bg-theme-card border border-theme-accent shadow-[0_0_50px_rgba(var(--color-theme-accent-rgb),0.2)] p-8 rounded-3xl flex flex-col items-center text-center gap-6 max-w-md w-full relative overflow-hidden"
+                >
+                  {/* Animated rings behind the icon */}
+                  <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-64 bg-theme-accent/5 rounded-full blur-3xl pointer-events-none"></div>
+                  
+                  <div className="w-20 h-20 rounded-full bg-theme-accent text-white flex items-center justify-center shadow-lg relative">
+                    <motion.span 
+                      animate={{ scale: [1, 1.2, 1], rotate: [0, 10, -10, 0] }}
+                      transition={{ repeat: Infinity, duration: 2 }}
+                      className="material-symbols-outlined text-4xl"
+                    >
+                      notifications_active
+                    </motion.span>
+                    <div className="absolute inset-0 rounded-full border-4 border-theme-accent animate-ping opacity-20"></div>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <h3 className="text-2xl font-bold text-theme-text tracking-tight">Время вышло!</h3>
+                    <p className="text-theme-muted">
+                      Сессия завершена. Рекомендуется сделать небольшую разминку или выпить воды перед продолжением.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col w-full gap-3">
+                    <button 
+                      onClick={() => setShowTimeUpAlert(false)}
+                      className="w-full py-4 bg-theme-accent text-white font-bold rounded-2xl hover:opacity-90 transition-all shadow-lg active:scale-95"
+                    >
+                      Понятно
+                    </button>
+                    <button 
+                      onClick={() => {
+                        setShowTimeUpAlert(false);
+                        handleClose();
+                      }}
+                      className="w-full py-3 text-theme-muted hover:text-theme-text font-medium transition-colors"
+                    >
+                      Завершить сессию
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <motion.div
+            drag
+            dragMomentum={false}
+            dragElastic={0.1}
+            onDragStart={() => {
+              isDraggingTimerRef.current = true;
+            }}
+            onDragEnd={() => {
+              setTimeout(() => {
+                isDraggingTimerRef.current = false;
+              }, 100);
+            }}
+            initial={{ opacity: 0, y: 50, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            whileDrag={{ scale: 1.05, cursor: "grabbing" }}
+            className={`fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 right-4 md:right-6 bg-theme-card border p-4 rounded-2xl shadow-2xl z-[999] flex items-center gap-4 cursor-pointer transition-colors group ${isOvertime ? 'border-theme-success shadow-[0_0_20px_rgba(16,185,129,0.3)] bg-theme-success/5' : 'border-theme-border hover:border-theme-accent'}`}
+            onTap={() => {
+              if (!isDraggingTimerRef.current) {
+                setIsMinimized(false);
+              }
+            }}
+          >
+            <div className="flex flex-col">
+              <span className={`text-xs font-medium max-w-[150px] truncate ${isOvertime ? 'text-theme-success/80' : 'text-theme-muted'}`}>
+                {task ? task.title : "Свободная сессия"}
+              </span>
+              <div className={`text-2xl font-mono font-bold tabular-nums tracking-tighter ${isOvertime ? 'text-theme-success' : 'text-theme-text'}`}>
+                {isOvertime && "+"}
+                {String(minutes).padStart(2, "0")}:
+                {String(seconds).padStart(2, "0")}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleTimer();
+                }}
+                className="w-10 h-10 bg-theme-accent/10 dark:bg-theme-accent/100/20 hover:bg-theme-accent/20 dark:hover:bg-theme-accent/100/30 text-theme-accent  rounded-full flex items-center justify-center transition-colors"
+              >
+                <span className="material-symbols-outlined">
+                  {isActive ? "pause" : "play_arrow"}
+                </span>
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleClose();
+                }}
+                className="w-8 h-8 text-theme-muted hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-full flex items-center justify-center transition-colors"
+              >
+                <span className="material-symbols-outlined text-sm">close</span>
+              </button>
+            </div>
+          </motion.div>
+        </>
+      ) : (
+        <div className={`fixed inset-0 bg-theme-bg text-theme-text z-[999] flex flex-col p-6 overflow-hidden ${isDimoon ? 'shadow-[inset_0_0_150px_rgba(253,224,71,0.03)]' : ''}`}>
+          <AnimatePresence>
+            {showTimeUpAlert && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[2000] flex items-center justify-center bg-theme-bg/80 backdrop-blur-md p-6"
+              >
+                <motion.div
+                  initial={{ scale: 0.9, y: 20 }}
+                  animate={{ scale: 1, y: 0 }}
+                  className="bg-theme-card border border-theme-accent shadow-[0_0_50px_rgba(var(--color-theme-accent-rgb),0.2)] p-8 rounded-3xl flex flex-col items-center text-center gap-6 max-w-md w-full relative overflow-hidden"
+                >
+                  {/* Animated rings behind the icon */}
+                  <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-64 bg-theme-accent/5 rounded-full blur-3xl pointer-events-none"></div>
+                  
+                  <div className="w-20 h-20 rounded-full bg-theme-accent text-white flex items-center justify-center shadow-lg relative">
+                    <motion.span 
+                      animate={{ scale: [1, 1.2, 1], rotate: [0, 10, -10, 0] }}
+                      transition={{ repeat: Infinity, duration: 2 }}
+                      className="material-symbols-outlined text-4xl"
+                    >
+                      notifications_active
+                    </motion.span>
+                    <div className="absolute inset-0 rounded-full border-4 border-theme-accent animate-ping opacity-20"></div>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <h3 className="text-2xl font-bold text-theme-text tracking-tight">Время вышло!</h3>
+                    <p className="text-theme-muted">
+                      Сессия завершена. Рекомендуется сделать небольшую разминку или выпить воды перед продолжением.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col w-full gap-3">
+                    <button 
+                      onClick={() => setShowTimeUpAlert(false)}
+                      className="w-full py-4 bg-theme-accent text-white font-bold rounded-2xl hover:opacity-90 transition-all shadow-lg active:scale-95"
+                    >
+                      Понятно
+                    </button>
+                    <button 
+                      onClick={() => {
+                        setShowTimeUpAlert(false);
+                        handleClose();
+                      }}
+                      className="w-full py-3 text-theme-muted hover:text-theme-text font-medium transition-colors"
+                    >
+                      Завершить сессию
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
       {isDimoon && (
         <div className="absolute inset-0 opacity-40 pointer-events-none" style={{ backgroundImage: 'radial-gradient(1.5px 1.5px at 15% 25%, var(--color-theme-accent) 100%, transparent), radial-gradient(1px 1px at 35% 45%, #fff 100%, transparent), radial-gradient(2px 2px at 80% 30%, var(--color-theme-accent) 100%, transparent)', backgroundSize: '150px 150px' }}></div>
       )}
       
+      
+      {/* Background Stars for Dimoon Themes */}
+      {(isDimoon || isDimoonBlue) && (
+        <div className="absolute inset-0 pointer-events-none z-[0] overflow-hidden">
+          {isDimoon && (
+            <>
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_-20%,rgba(253,224,71,0.15)_0%,transparent_70%)] animate-[dimoonPulse_10s_ease-in-out_infinite]" />
+              <div className="absolute top-[10vh] right-[10vw] text-[clamp(40px,15vw,200px)] text-theme-accent animate-[moonRiseSet_30s_ease-in-out_infinite]">☽</div>
+              <div className="absolute top-[30vh] left-[10vw] text-[clamp(16px,6vw,80px)] text-theme-accent opacity-60 animate-[floatSpin_15s_linear_infinite,dimoonPulse_4s_ease-in-out_infinite]">✦</div>
+              <div className="absolute bottom-[20vh] right-[25vw] text-[clamp(12px,5vw,60px)] text-theme-accent opacity-40 animate-[floatSpin_20s_linear_infinite_reverse,dimoonPulse_6s_ease-in-out_infinite_2s]">✧</div>
+            </>
+          )}
+          {isDimoonBlue && (
+            <>
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_80%_120%,rgba(56,189,248,0.2)_0%,transparent_60%)] animate-[dimoonPulse_12s_ease-in-out_infinite_reverse]" />
+              <div className="absolute top-[5vh] left-[5vw] text-[clamp(50px,18vw,250px)] text-theme-accent drop-shadow-[0_0_40px_var(--color-theme-accent)] animate-[moonRiseSet_40s_ease-in-out_infinite_reverse]">☾</div>
+              <div className="absolute top-[15vh] right-[15vw] text-[clamp(24px,8vw,120px)] text-theme-accent opacity-50 animate-[floatSpin_25s_linear_infinite,dimoonPulse_5s_ease-in-out_infinite]">✺</div>
+              <div className="absolute bottom-[15vh] left-[20vw] text-[clamp(16px,6vw,80px)] text-theme-accent opacity-30 animate-[floatSpin_18s_linear_infinite_reverse,dimoonPulse_7s_ease-in-out_infinite_3s]">❅</div>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Easter Egg Overlay */}
       <AnimatePresence>
         {isEasterEgg && (
@@ -409,7 +714,7 @@ export default function FocusMode({
             <div className="absolute inset-0 opacity-40 pointer-events-none" style={{ backgroundImage: 'radial-gradient(1px 1px at 25% 15%, var(--color-theme-accent) 100%, transparent), radial-gradient(1.5px 1.5px at 55% 75%, #fff 100%, transparent), radial-gradient(2px 2px at 90% 10%, var(--color-theme-accent) 100%, transparent)', backgroundSize: '130px 130px', animation: 'starsTwinkle 15s linear infinite reverse' }}></div>
             
             <motion.div 
-              className="text-[150px] md:text-[250px] cursor-pointer drop-shadow-[0_0_60px_var(--color-theme-accent)] select-none hover:scale-110 transition-transform z-10"
+              className="text-[150px] md:text-[250px] cursor-pointer drop-shadow-[0_0_60px_var(--color-theme-accent)] select-none transition-transform z-10"
               onClick={(e) => { e.stopPropagation(); setMoonPhase((p) => (p + 1) % moonPhases.length); }}
               animate={{ rotate: [0, 5, -5, 0], y: [0, -20, 0] }}
               transition={{ repeat: Infinity, duration: 8, ease: "easeInOut" }}
@@ -457,13 +762,13 @@ export default function FocusMode({
         )}
       </AnimatePresence>
 
-      <div className="absolute top-[max(1rem,env(safe-area-inset-top))] left-4 md:left-8 right-4 md:right-8 flex items-center justify-between z-50 pointer-events-none">
+      <div className="w-full px-4 md:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-4 flex items-center justify-between z-[100] shrink-0 pointer-events-none relative">
         <div className="flex items-center gap-2 md:gap-4 pointer-events-auto">
           {!isZenLock && (
             <>
               <button
                 onClick={() => setIsMinimized(true)}
-                className="text-slate-500 hover:text-theme-text transition-colors p-2 bg-theme-card rounded-full shadow-sm"
+                className="text-theme-muted hover-btn-accent"
                 title="Свернуть"
               >
                 <span className="material-symbols-outlined text-xl">
@@ -471,8 +776,8 @@ export default function FocusMode({
                 </span>
               </button>
               <button
-                onClick={onClose}
-                className="text-slate-500 hover:text-theme-text transition-colors p-2 bg-theme-card rounded-full shadow-sm"
+                onClick={handleClose}
+                className="text-theme-muted hover-btn-red"
               >
                 <span className="material-symbols-outlined text-xl md:text-3xl">close</span>
               </button>
@@ -480,100 +785,381 @@ export default function FocusMode({
           )}
         </div>
 
-        <div className="flex items-center gap-2 md:gap-6 pointer-events-auto">
-          {isDimoon && (
-            <button 
-              onClick={() => setIsEasterEgg(true)}
-              className="text-theme-accent/50 hover:text-theme-accent transition-colors p-2 rounded-full hover:bg-theme-accent/10 bg-theme-card/50 backdrop-blur-sm"
-              title="Посмотреть на звезды"
-            >
-              <span className="material-symbols-outlined text-xl md:text-2xl">telescope</span>
-            </button>
-          )}
-          <div className="relative">
+        {/* Desktop Menu - Absolute Centered */}
+        <div className="hidden lg:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 items-center justify-center p-1 bg-theme-bg/80 backdrop-blur-md rounded-full border border-theme-border/50 shadow-sm gap-1.5 pointer-events-auto text-sm">
+          <button
+            onClick={() => handleModeChange('focus')}
+            className={`px-4 py-1.5 rounded-full font-medium transition-colors flex items-center justify-center gap-1.5 min-w-[70px] ${sessionMode === 'focus' ? 'bg-theme-accent text-white shadow-sm' : 'text-theme-muted hover:text-theme-text hover:bg-theme-accent/20'}`}
+            title="Фокус"
+          >
+            <span className="material-symbols-outlined text-[18px]">bolt</span>Фокус
+          </button>
+          <button
+            onClick={() => handleModeChange('shortBreak')}
+            className={`px-4 py-1.5 rounded-full font-medium transition-colors flex items-center justify-center gap-1.5 min-w-[70px] ${sessionMode === 'shortBreak' ? 'bg-theme-success text-white shadow-sm' : 'text-theme-muted hover:text-theme-text hover:bg-theme-success/20'}`}
+            title="Короткий перерыв (5 мин)"
+          >
+            <span className="material-symbols-outlined text-[18px]">local_cafe</span>5м
+          </button>
+          <button
+            onClick={() => handleModeChange('longBreak')}
+            className={`px-4 py-1.5 rounded-full font-medium transition-colors flex items-center justify-center gap-1.5 min-w-[70px] ${sessionMode === 'longBreak' ? 'bg-theme-success text-white shadow-sm' : 'text-theme-muted hover:text-theme-text hover:bg-theme-success/20'}`}
+            title="Длинный перерыв (15 мин)"
+          >
+            <span className="material-symbols-outlined text-[18px]">weekend</span>15м
+          </button>
+          <button
+            onClick={() => handleModeChange('test')}
+            className={`px-4 py-1.5 rounded-full font-medium transition-colors flex items-center justify-center gap-1.5 min-w-[70px] ${sessionMode === 'test' ? 'bg-orange-500 text-white shadow-sm' : 'text-theme-muted hover:text-theme-text hover:bg-orange-500/20'}`}
+            title="Демо-тест (10 сек)"
+          >
+            <span className="material-symbols-outlined text-[18px]">bug_report</span>Тест
+          </button>
+        </div>
+
+        <div className="flex flex-row items-center gap-2 md:gap-4 pointer-events-auto">
+          <button
+            onClick={() => setIsBreathing(!isBreathing)}
+            className={`w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center transition-all ${isBreathing ? "bg-theme-accent text-white shadow-[0_0_15px_rgba(var(--color-theme-accent-rgb),0.5)]" : "bg-theme-card border border-theme-border text-theme-muted hover:border-theme-accent hover:text-theme-accent"}`}
+            title="Дыхательное упражнение"
+          >
+            <span className="material-symbols-outlined text-xl md:text-2xl">
+              self_improvement
+            </span>
+          </button>
+
+          <div className="relative" ref={audioRef}>
             <button
               onClick={() => setShowAudioPlayer(!showAudioPlayer)}
-              className={`text-slate-400 hover:text-white transition-colors p-2 rounded-full bg-theme-card/50 backdrop-blur-sm ${Object.values(activeSounds).some((s: any) => s.isPlaying) ? "text-theme-accent bg-theme-accent/10" : ""}`}
+              className={`w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center transition-all ${Object.values(activeSounds).some((s: any) => s.isPlaying) ? "bg-theme-accent text-white shadow-[0_0_15px_rgba(var(--color-theme-accent-rgb),0.5)]" : "bg-theme-card border border-theme-border text-theme-muted hover:border-theme-accent hover:text-theme-accent"}`}
             >
               <span className="material-symbols-outlined text-xl md:text-2xl">
                 headphones
               </span>
             </button>
 
-          <AnimatePresence>
-            {showAudioPlayer && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 10 }}
-                className="absolute top-full right-0 mt-2 w-64 bg-theme-card border border-theme-border rounded-xl shadow-2xl overflow-hidden z-50"
-              >
-                <div className="p-3 space-y-3">
-                  <div className="flex items-center justify-between px-2">
-                    <span className="text-sm font-semibold text-theme-text">Атмосфера</span>
-                    <button onClick={stopAll} className="text-xs text-theme-muted hover:text-theme-accent transition-colors">Выкл. всё</button>
-                  </div>
-                  <div className="space-y-2 max-h-[300px] overflow-y-auto custom-scrollbar">
-                    {sounds.map((s) => {
-                      const isActive = activeSounds[s.id]?.isPlaying;
-                      return (
-                        <div key={s.id} className={`p-2 rounded-lg border transition-colors ${isActive ? 'bg-theme-accent/5 border-theme-accent/20' : 'bg-transparent border-transparent'}`}>
-                          <button
-                            onClick={() => toggleSound(s.id)}
-                            className="w-full text-left flex items-center gap-2 mb-2"
-                          >
-                            <span className={`material-symbols-outlined text-[18px] ${isActive ? 'text-theme-accent' : 'text-theme-muted'}`}>
-                              {isActive ? "pause_circle" : "play_circle"}
-                            </span>
-                            <span className={`text-sm ${isActive ? 'text-theme-accent font-medium' : 'text-theme-text'}`}>{s.name}</span>
-                          </button>
-                          
-                          <AnimatePresence>
-                            {isActive && (
-                              <motion.div 
-                                initial={{ height: 0, opacity: 0 }}
-                                animate={{ height: 'auto', opacity: 1 }}
-                                exit={{ height: 0, opacity: 0 }}
-                                className="pl-7 pr-2"
-                              >
-                                <input
-                                  type="range"
-                                  min="0"
-                                  max="1"
-                                  step="0.05"
-                                  value={activeSounds[s.id]?.volume ?? 0.5}
-                                  onChange={(e) => setSoundVolume(s.id, Number(e.target.value))}
-                                  className="w-full accent-theme-accent h-1 bg-theme-border rounded-lg appearance-none cursor-pointer"
-                                />
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
+            <AnimatePresence>
+              {showAudioPlayer && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="fixed inset-0 z-[1200] flex items-center justify-center p-0 md:p-8"
+                >
+                  <motion.div 
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="absolute inset-0 bg-theme-bg/70 backdrop-blur-3xl" 
+                    onClick={() => setShowAudioPlayer(false)}
+                  />
+
+                  <motion.div
+                    initial={{ y: '100%', opacity: 0, scale: 0.95 }}
+                    animate={{ y: 0, opacity: 1, scale: 1 }}
+                    exit={{ y: '100%', opacity: 0, scale: 0.95 }}
+                    transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+                    className="relative w-full h-full md:h-[650px] md:max-h-[85vh] md:max-w-5xl bg-theme-card border-t md:border border-theme-border md:rounded-[2.5rem] shadow-[0_0_80px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col"
+                  >
+                    <div className="sticky top-0 z-30 bg-theme-card border-b border-theme-border/50">
+                      {/* Header */}
+                      <div className="px-6 py-4 flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-theme-accent/10 flex items-center justify-center text-theme-accent">
+                            <span className="material-symbols-outlined text-xl">headphones</span>
+                          </div>
+                          <div>
+                            <h2 className="text-base font-black text-theme-text leading-none tracking-tight">Аудио-центр</h2>
+                            <p className="text-[8px] text-theme-muted mt-1 uppercase tracking-[0.2em] font-bold">Иммерсивное погружение</p>
+                          </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                        <div className="flex items-center gap-2">
+                          <button 
+                            onClick={stopAll}
+                            className="w-9 h-9 rounded-xl bg-theme-bg/50 flex items-center justify-center text-theme-muted hover:text-theme-accent transition-all border border-theme-border/50"
+                            title="Выключить всё"
+                          >
+                            <span className="material-symbols-outlined text-lg">power_settings_new</span>
+                          </button>
+                          <button 
+                            onClick={() => setShowAudioPlayer(false)}
+                            className="w-9 h-9 flex items-center justify-center text-theme-muted hover:text-theme-text transition-all hover:rotate-90"
+                          >
+                            <span className="material-symbols-outlined text-xl">close</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Categories Bar */}
+                      <div className="px-6 pb-4 flex gap-2 overflow-x-auto no-scrollbar">
+                        {["Все", ...Array.from(new Set(sounds.map(s => s.category)))].map((category) => (
+                          <button
+                            key={category}
+                            onClick={() => setSelectedAudioCategory(category)}
+                            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl transition-all whitespace-nowrap shrink-0 ${selectedAudioCategory === category ? 'bg-theme-accent text-white shadow-lg shadow-theme-accent/20' : 'text-theme-muted hover:text-theme-text hover:bg-theme-bg/50'}`}
+                          >
+                            <span className="material-symbols-outlined text-base">
+                              {category === 'Все' ? 'grid_view' : category === 'Природа' ? 'forest' : category === 'Шумы' ? 'waves' : category === 'Музыка' ? 'album' : 'graphic_eq'}
+                            </span>
+                            <span className="text-[10px] font-black uppercase tracking-wider">{category}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex-1 flex flex-col overflow-hidden bg-theme-bg/5">
+                        {/* Active Mixes Bar */}
+                        <AnimatePresence>
+                          {Object.values(activeSounds).some((s: any) => s.isPlaying) && (
+                            <motion.div 
+                              initial={{ opacity: 0, y: -10 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -10 }}
+                              className="p-4 border-b border-theme-border bg-theme-accent/[0.03] shrink-0 overflow-hidden"
+                            >
+                              <div className="flex items-center justify-between mb-3 px-1">
+                                <div className="flex items-center gap-2">
+                                  <div className="w-1.5 h-1.5 rounded-full bg-theme-accent animate-pulse" />
+                                  <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-theme-accent">Микс</h3>
+                                </div>
+                                <button onClick={stopAll} className="text-[9px] font-bold text-theme-muted hover:text-theme-accent transition-colors uppercase tracking-widest">
+                                  Сбросить
+                                </button>
+                              </div>
+                              
+                              <div className="flex overflow-x-auto custom-scrollbar gap-3 pb-2">
+                                {sounds.filter(s => activeSounds[s.id]?.isPlaying).map(s => (
+                                  <motion.div 
+                                    layout
+                                    key={s.id}
+                                    className="bg-theme-card border border-theme-accent/20 rounded-xl p-3 flex flex-col gap-3 min-w-[280px] md:min-w-[320px] shadow-sm shrink-0"
+                                  >
+                                    <div className="flex items-center justify-between gap-4">
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className="w-8 h-8 rounded-lg bg-theme-accent/10 flex items-center justify-center text-theme-accent shrink-0">
+                                          <span className="material-symbols-outlined text-sm">
+                                            {s.category === 'Природа' ? 'forest' : s.category === 'Шумы' ? 'waves' : s.category === 'Музыка' ? 'piano' : 'graphic_eq'}
+                                          </span>
+                                        </div>
+                                        <div className="min-w-0">
+                                          <p className="text-[11px] font-black text-theme-text truncate">{s.name}</p>
+                                          <p className="text-[8px] text-theme-muted uppercase font-bold tracking-wider">{s.category}</p>
+                                        </div>
+                                        {s.category === 'Частоты' && (
+                                          <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 ml-1">
+                                            <span className="material-symbols-outlined text-[10px]">warning</span>
+                                            <span className="text-[8px] font-black uppercase tracking-tighter">Caution</span>
+                                          </div>
+                                        )}
+                                      </div>
+                                      <button onClick={() => toggleSound(s.id)} className="p-1 text-theme-muted hover:text-red-500 transition-colors shrink-0">
+                                        <span className="material-symbols-outlined text-sm">close</span>
+                                      </button>
+                                    </div>
+
+                                    <div className="flex items-center gap-4">
+                                      <div className="flex-1 flex items-center gap-2">
+                                        <span className="material-symbols-outlined text-theme-muted text-[14px]">volume_mute</span>
+                                        <input
+                                          type="range"
+                                          min="0"
+                                          max="1"
+                                          step="0.01"
+                                          value={activeSounds[s.id]?.volume ?? 0.5}
+                                          onChange={(e) => setSoundVolume(s.id, Number(e.target.value))}
+                                          className="flex-1 h-1 bg-theme-border rounded-full appearance-none cursor-pointer accent-theme-accent"
+                                        />
+                                        <span className="material-symbols-outlined text-theme-muted text-[14px]">volume_up</span>
+                                      </div>
+
+                                      {s.type === 'synth' && !s.id.includes('birds') && !s.id.includes('piano') && (
+                                        <div className="flex gap-1 shrink-0">
+                                          {[
+                                            { id: 'sine', icon: 'waves' },
+                                            { id: 'square', icon: 'reorder' },
+                                            { id: 'sawtooth', icon: 'multiline_chart' },
+                                            { id: 'triangle', icon: 'change_history' }
+                                          ].map((wave) => (
+                                            <button
+                                              key={wave.id}
+                                              onClick={() => setSoundWaveform(s.id, wave.id)}
+                                              className={`w-6 h-6 rounded-md border flex items-center justify-center transition-all ${activeSounds[s.id]?.waveform === wave.id || (!activeSounds[s.id]?.waveform && wave.id === 'sine') ? 'bg-theme-accent text-white border-theme-accent' : 'bg-theme-bg/50 border-theme-border text-theme-muted hover:border-theme-accent/30'}`}
+                                            >
+                                              <span className="material-symbols-outlined text-[12px]">{wave.icon}</span>
+                                            </button>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </motion.div>
+                                ))}
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+
+                        {/* Library Grid */}
+                        <div className="flex-1 overflow-y-auto p-4 md:p-6 custom-scrollbar">
+                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pb-20 md:pb-6">
+                              {sounds
+                                .filter(s => selectedAudioCategory === "Все" || s.category === selectedAudioCategory)
+                                .map(s => {
+                                const isActive = activeSounds[s.id]?.isPlaying;
+                                return (
+                                  <motion.button
+                                    key={s.id}
+                                    whileHover={{ y: -1 }}
+                                    whileTap={{ scale: 0.99 }}
+                                    onClick={() => toggleSound(s.id)}
+                                    className={`group relative w-full p-2.5 sm:p-3.5 rounded-xl border transition-all flex items-center gap-3 text-left overflow-hidden ${isActive ? 'bg-theme-accent border-theme-accent text-white shadow-md' : 'bg-theme-card border-theme-border/50 hover:border-theme-accent text-theme-text hover:bg-theme-card-hover'}`}
+                                  >
+                                    <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center transition-all shrink-0 ${isActive ? 'bg-white/20' : 'bg-theme-bg group-hover:bg-theme-accent/10'}`}>
+                                      <span className={`material-symbols-outlined text-lg sm:text-xl transition-colors ${isActive ? 'text-white' : 'text-theme-muted group-hover:text-theme-accent'}`}>
+                                        {s.category === 'Природа' ? 'forest' : s.category === 'Шумы' ? 'waves' : s.category === 'Музыка' ? 'piano' : 'graphic_eq'}
+                                      </span>
+                                    </div>
+                                    
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-[11px] sm:text-xs font-black truncate tracking-tight">{s.name}</p>
+                                      <p className={`text-[8px] font-bold uppercase tracking-wider mt-0.5 ${isActive ? 'text-white/70' : 'text-theme-muted'}`}>
+                                        {s.category}
+                                      </p>
+                                    </div>
+                                    
+                                    <div className="shrink-0 flex items-center gap-2">
+                                      {s.category === 'Частоты' && (
+                                        <div className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md border transition-colors ${isActive ? 'bg-white/20 border-white/30 text-white' : 'bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400'}`}>
+                                          <span className="material-symbols-outlined text-[10px]">warning</span>
+                                          <span className="text-[8px] font-black uppercase tracking-tighter">Caution</span>
+                                        </div>
+                                      )}
+                                      {isActive && (
+                                        <div className="flex gap-[1.5px] h-3 items-end mb-0.5">
+                                          {[...Array(3)].map((_, i) => (
+                                            <motion.div 
+                                              key={i}
+                                              animate={{ height: [`${30 + Math.random() * 70}%`, `${10 + Math.random() * 40}%`, `${50 + Math.random() * 50}%`] }}
+                                              transition={{ repeat: Infinity, duration: 1.5, delay: i * 0.1 }}
+                                              className="w-0.5 bg-current rounded-full"
+                                            />
+                                          ))}
+                                        </div>
+                                      )}
+                                      <span className="material-symbols-outlined text-lg opacity-50 group-hover:opacity-100 transition-opacity">
+                                        {isActive ? 'pause_circle' : 'play_circle'}
+                                      </span>
+                                    </div>
+                                  </motion.button>
+                                );
+                              })}
+                           </div>
+                        </div>
+                      </div>
+
+                    {/* Footer */}
+                    <div className="p-6 bg-theme-card border-t border-theme-border flex justify-center sticky bottom-0 z-30">
+                      <button 
+                        onClick={() => setShowAudioPlayer(false)}
+                        className="w-full max-w-md py-4 bg-theme-accent text-white rounded-[1.25rem] font-black text-sm uppercase tracking-[0.2em] shadow-xl shadow-theme-accent/30 hover:brightness-110 transition-all active:scale-[0.98]"
+                      >
+                        Готово
+                      </button>
+                    </div>
+                  </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <button
+            onClick={() => setIsZenLock(!isZenLock)}
+            className={`text-theme-muted hover-btn-accent ${isZenLock ? "text-theme-accent bg-theme-accent/20" : ""}`}
+            title={isZenLock ? "Строгий режим включен (Zen Lock)" : "Строгий режим выключен"}
+          >
+            <span className="material-symbols-outlined text-xl md:text-2xl">
+              {isZenLock ? "lock" : "lock_open"}
+            </span>
+          </button>
         </div>
-
-        <label className="flex items-center gap-2 text-sm text-slate-400 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={isZenLock}
-            onChange={(e) => setIsZenLock(e.target.checked)}
-            className="rounded border-slate-700 bg-slate-800 text-theme-accent focus:ring-theme-accent"
-          />
-          Строгий режим (Zen Lock)
-        </label>
-      </div>
       </div>
 
-      <audio
-        ref={endAudioRef}
-        src="https://upload.wikimedia.org/wikipedia/commons/b/b3/Tibetan_Bowl.ogg"
-      />
+      <AnimatePresence>
+        {isBreathing && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setIsBreathing(false)}
+            className="absolute inset-0 z-[500] flex items-center justify-center bg-theme-bg/80 backdrop-blur-xl pointer-events-auto cursor-pointer"
+          >
+            <div className="flex flex-col items-center gap-12 pointer-events-none">
+              <div className="relative flex items-center justify-center">
+                {/* Outer pulsing ring */}
+                <motion.div
+                  animate={{
+                    scale: [1, 1.5, 1.5, 1],
+                    opacity: [0.3, 0.1, 0.1, 0.3],
+                  }}
+                  transition={{
+                    duration: 12,
+                    repeat: Infinity,
+                    times: [0, 0.33, 0.66, 1],
+                    ease: "easeInOut",
+                  }}
+                  className="absolute w-64 h-64 rounded-full bg-theme-accent/20"
+                />
+                
+                {/* Main breathing circle */}
+                <motion.div
+                  animate={{
+                    scale: [1, 1.5, 1.5, 1],
+                  }}
+                  transition={{
+                    duration: 12,
+                    repeat: Infinity,
+                    times: [0, 0.33, 0.66, 1],
+                    ease: "easeInOut",
+                  }}
+                  className="w-48 h-48 rounded-full bg-theme-accent/30 border-4 border-theme-accent shadow-[0_0_40px_rgba(var(--color-theme-accent-rgb),0.3)] flex items-center justify-center"
+                />
+
+                {/* Text guide */}
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <motion.span
+                    animate={{
+                      opacity: [1, 0, 1, 0, 1],
+                    }}
+                    transition={{
+                      duration: 12,
+                      repeat: Infinity,
+                      times: [0, 0.3, 0.33, 0.63, 0.66, 0.96, 1],
+                    }}
+                    className="text-theme-accent font-bold text-xl uppercase tracking-widest"
+                  >
+                    <BreathingText />
+                  </motion.span>
+                </div>
+              </div>
+              
+              <div className="text-theme-muted font-medium tracking-wide flex flex-col items-center gap-8">
+                <div className="flex items-center gap-4">
+                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-theme-accent"></span> Вдох</span>
+                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-theme-muted"></span> Задержка</span>
+                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-theme-accent/50"></span> Выдох</span>
+                </div>
+
+                <button 
+                  onClick={(e) => { e.stopPropagation(); setIsBreathing(false); }}
+                  className="pointer-events-auto px-6 py-2 rounded-full border border-theme-border text-theme-muted hover:text-theme-text hover:border-theme-accent transition-all flex items-center gap-2 bg-theme-card/50"
+                >
+                  <span className="material-symbols-outlined text-sm">close</span>
+                  Выйти
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {isSettingIntent ? (
         <div className="absolute inset-0 z-[1000] flex items-center justify-center bg-theme-bg/90 backdrop-blur-sm p-4">
@@ -615,53 +1201,58 @@ export default function FocusMode({
       ) : null}
 
       <div
-        className={`flex flex-1 w-full h-full max-w-[1600px] mx-auto gap-8 ${task?.summary ? "flex-row" : "items-center justify-center"}`}
+        className={`flex flex-1 w-full h-full max-w-[1600px] mx-auto gap-8 ${isBreathing ? 'overflow-hidden' : 'overflow-y-auto'} overflow-x-hidden custom-scrollbar px-4 pt-8 pb-32 md:py-12 ${task?.summary ? "flex-col lg:flex-row" : "flex-col justify-start md:justify-center items-center"}`}
       >
         {/* Timer Section */}
         <motion.div
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
-          className={`flex flex-col items-center justify-center ${task?.summary ? "w-1/2" : "max-w-2xl w-full"}`}
+          className={`flex flex-col items-center justify-center ${task?.summary ? "w-full lg:w-1/2" : "max-w-2xl w-full"}`}
         >
-          <div className="flex flex-wrap items-center justify-center p-1 bg-theme-bg/50 backdrop-blur-md rounded-full border border-theme-border/50 shadow-sm mx-auto w-fit mb-6">
+          {/* Mobile Menu */}
+          <div className="flex lg:hidden items-center justify-center p-1.5 bg-theme-bg/80 backdrop-blur-md rounded-2xl border border-theme-border/50 shadow-sm mx-auto w-full max-w-[340px] mb-6 gap-1 relative z-10 text-xs">
             <button
               onClick={() => handleModeChange('focus')}
-              className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors flex items-center gap-1.5 ${sessionMode === 'focus' ? 'bg-theme-accent text-white' : 'text-slate-400 hover:text-theme-text'}`}
+              className={`flex-1 px-1 py-2 rounded-xl font-medium transition-colors flex flex-col items-center justify-center gap-1 ${sessionMode === 'focus' ? 'bg-theme-accent text-white shadow-sm' : 'text-theme-muted hover:text-theme-text hover:bg-theme-accent/20'}`}
               title="Фокус"
             >
-              <span className="material-symbols-outlined text-[18px]">bolt</span>Фокус
+              <span className="material-symbols-outlined text-[20px]">bolt</span>
+              <span>Фокус</span>
             </button>
             <button
               onClick={() => handleModeChange('shortBreak')}
-              className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors flex items-center gap-1.5 ${sessionMode === 'shortBreak' ? 'bg-theme-success text-white' : 'text-slate-400 hover:text-theme-text'}`}
+              className={`flex-1 px-1 py-2 rounded-xl font-medium transition-colors flex flex-col items-center justify-center gap-1 ${sessionMode === 'shortBreak' ? 'bg-theme-success text-white shadow-sm' : 'text-theme-muted hover:text-theme-text hover:bg-theme-success/20'}`}
               title="Короткий перерыв (5 мин)"
             >
-              <span className="material-symbols-outlined text-[18px]">local_cafe</span>5м
+              <span className="material-symbols-outlined text-[20px]">local_cafe</span>
+              <span>5м</span>
             </button>
             <button
               onClick={() => handleModeChange('longBreak')}
-              className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors flex items-center gap-1.5 ${sessionMode === 'longBreak' ? 'bg-theme-success text-white' : 'text-slate-400 hover:text-theme-text'}`}
+              className={`flex-1 px-1 py-2 rounded-xl font-medium transition-colors flex flex-col items-center justify-center gap-1 ${sessionMode === 'longBreak' ? 'bg-theme-success text-white shadow-sm' : 'text-theme-muted hover:text-theme-text hover:bg-theme-success/20'}`}
               title="Длинный перерыв (15 мин)"
             >
-              <span className="material-symbols-outlined text-[18px]">weekend</span>15м
+              <span className="material-symbols-outlined text-[20px]">weekend</span>
+              <span>15м</span>
             </button>
             <button
               onClick={() => handleModeChange('test')}
-              className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors flex items-center gap-1.5 ${sessionMode === 'test' ? 'bg-orange-500 text-white' : 'text-slate-400 hover:text-theme-text'}`}
+              className={`flex-1 px-1 py-2 rounded-xl font-medium transition-colors flex flex-col items-center justify-center gap-1 ${sessionMode === 'test' ? 'bg-orange-500 text-white shadow-sm' : 'text-theme-muted hover:text-theme-text hover:bg-orange-500/20'}`}
               title="Демо-тест (10 сек)"
             >
-              <span className="material-symbols-outlined text-[18px]">bug_report</span>Тест
+              <span className="material-symbols-outlined text-[20px]">bug_report</span>
+              <span>Тест</span>
             </button>
           </div>
 
           <div
-            className={`mb-8 text-center transition-opacity duration-1000 ${isIdle && isActive ? "opacity-20" : "opacity-100"}`}
+            className={`mb-4 md:mb-8 text-center transition-opacity duration-1000 flex flex-col items-center justify-center ${isIdle && isActive ? "opacity-20" : "opacity-100"}`}
           >
-            <h1 className="text-3xl md:text-5xl font-bold mt-4 mb-2">
+            <h1 className="text-3xl md:text-5xl font-bold mt-4 mb-2 truncate w-full max-w-[80vw] md:max-w-2xl px-4" title={task ? task.title : "Свободная сессия"}>
               {task ? task.title : "Свободная сессия"}
             </h1>
             {task?.description && (
-              <p className="text-slate-400">{task.description}</p>
+              <p className="text-theme-muted truncate w-full max-w-[80vw] md:max-w-xl px-4">{task.description}</p>
             )}
           </div>
 
@@ -705,9 +1296,9 @@ export default function FocusMode({
             )}
             {/* SVG Circle Timer */}
             <svg
-              height={radius * 2}
-              width={radius * 2}
-              className={`origin-center drop-shadow-[0_0_15px_rgba(var(--color-theme-accent),0.3)] ${isActive && totalTime - timeLeft < 60 && !isOvertime ? "animate-breathe" : "rotate-[-90deg]"}`}
+              viewBox={`0 0 ${radius * 2} ${radius * 2}`}
+              overflow="visible"
+              className={`w-[280px] h-[280px] md:w-[320px] md:h-[320px] origin-center ${isActive && !isOvertime ? "animate-breathe" : "rotate-[-90deg]"}`}
             >
               <circle
                 stroke="var(--color-theme-border)"
@@ -728,7 +1319,7 @@ export default function FocusMode({
                 r={normalizedRadius}
                 cx={radius}
                 cy={radius}
-                className="transition-all duration-1000 ease-linear drop-shadow-[0_0_20px_rgba(var(--color-theme-accent),0.5)]"
+                className={`transition-all duration-1000 ease-linear ${isOvertime ? "drop-shadow-[0_0_20px_rgba(16,185,129,0.5)]" : "drop-shadow-[0_0_20px_var(--color-theme-accent)]"}`}
               />
             </svg>
 
@@ -743,10 +1334,7 @@ export default function FocusMode({
                     onBlur={() => {
                       let m = parseInt(timeInput, 10);
                       if (!isNaN(m) && m > 0) {
-                        if (m > 1440) m = 1440; // cap at 24 hours
-                        if (m === 3120) m = 30; // user requested fix for 3120 turning into 30
-                        setTimeLeft(m * 60);
-                        setTotalTime(m * 60);
+                        applyTimeChange(m);
                       }
                       setIsEditingTime(false);
                     }}
@@ -754,21 +1342,18 @@ export default function FocusMode({
                       if (e.key === "Enter") {
                         let m = parseInt(timeInput, 10);
                         if (!isNaN(m) && m > 0) {
-                          if (m > 1440) m = 1440;
-                          if (m === 3120) m = 30; // user requested fix
-                          setTimeLeft(m * 60);
-                          setTotalTime(m * 60);
+                          applyTimeChange(m);
                         }
                         setIsEditingTime(false);
                       } else if (e.key === "Escape") {
                         setIsEditingTime(false);
                       }
                     }}
-                    className="text-[64px] md:text-[84px] font-mono font-bold leading-none tracking-tighter tabular-nums pointer-events-auto text-theme-accent bg-transparent border-none outline-none text-center w-full max-w-[240px] px-0 appearance-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="text-[60px] md:text-[84px] font-mono font-bold leading-none tracking-tighter tabular-nums pointer-events-auto text-theme-accent bg-transparent border-none outline-none text-center w-full max-w-[240px] px-0 appearance-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                 ) : (
                   <div
-                    className="text-[64px] md:text-[84px] font-mono font-bold leading-none tracking-tighter tabular-nums pointer-events-auto text-theme-text hover:text-theme-accent transition-colors cursor-pointer"
+                    className="text-[60px] md:text-[84px] font-mono font-bold leading-none tracking-tighter tabular-nums pointer-events-auto text-theme-text hover:text-theme-accent transition-colors cursor-pointer"
                     onClick={() => {
                       setTimeInput(String(minutes));
                       setIsEditingTime(true);
@@ -781,7 +1366,7 @@ export default function FocusMode({
                 )
               ) : (
                 <div
-                  className={`text-[64px] md:text-[84px] font-mono font-bold leading-none tracking-tighter tabular-nums pointer-events-auto transition-colors duration-1000 ${isOvertime ? "text-theme-success drop-shadow-lg" : "text-theme-text"}`}
+                  className={`text-[60px] md:text-[84px] font-mono font-bold leading-none tracking-tighter tabular-nums pointer-events-auto transition-colors duration-1000 ${isOvertime ? "text-theme-success drop-shadow-[0_0_20px_rgba(16,185,129,0.5)] animate-pulse" : "text-theme-text"} ${isActive && !isOvertime ? "animate-breathe-scale" : ""}`}
                 >
                   {isOvertime && "+"}
                   {String(minutes).padStart(2, "0")}:
@@ -789,11 +1374,18 @@ export default function FocusMode({
                 </div>
               )}
             </div>
+          </div>
 
+          <div className="min-h-[56px] flex items-center justify-center pointer-events-auto w-full max-w-[340px] px-2">
             {!isActive && (
-              <div className="absolute -bottom-16 left-1/2 -translate-x-1/2 flex gap-2 pointer-events-auto items-center pb-4 pt-4">
+              <motion.div 
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="flex gap-2 items-center flex-wrap justify-center w-full"
+              >
                 {isEditingPresets ? (
-                  <div className="flex items-center gap-2 bg-theme-card border border-theme-border rounded-lg px-2 py-1">
+                  <div className="flex items-center gap-2 bg-theme-card border border-theme-border rounded-lg px-2 py-1 w-full max-w-[200px]">
                     <input
                       autoFocus
                       type="text"
@@ -804,7 +1396,7 @@ export default function FocusMode({
                         if (e.key === "Escape") setIsEditingPresets(false);
                       }}
                       onBlur={savePresets}
-                      className="bg-transparent border-none outline-none text-sm text-theme-text w-32 placeholder:text-theme-muted"
+                      className="bg-transparent border-none outline-none text-sm text-theme-text w-full placeholder:text-theme-muted text-center"
                       placeholder="15, 25, 30..."
                     />
                   </div>
@@ -814,8 +1406,7 @@ export default function FocusMode({
                       <button
                         key={m}
                         onClick={() => {
-                          setTimeLeft(m * 60);
-                          setTotalTime(m * 60);
+                          applyTimeChange(m);
                         }}
                         className="px-3 py-1 bg-theme-card hover:bg-theme-bg border border-theme-border rounded-lg text-sm text-theme-muted hover:text-theme-text transition-colors cursor-pointer"
                       >
@@ -833,11 +1424,33 @@ export default function FocusMode({
                     </button>
                   </>
                 )}
-              </div>
+              </motion.div>
             )}
           </div>
 
-          <div className="flex items-center justify-center gap-6 mt-8">
+          <div className="flex items-center justify-center gap-6 mt-4 mb-8 md:mb-0 w-full relative mx-auto shrink-0 z-50">
+            {isDimoon && (
+              <button 
+                onClick={() => setIsEasterEgg(true)}
+                onMouseEnter={() => {
+                  setIsHoveringTelescope(true);
+                  confetti({
+                    particleCount: 20,
+                    spread: 120,
+                    origin: { y: 0, x: Math.random() * 0.5 + 0.25 },
+                    colors: ['#ffffff', '#fde047', '#38bdf8'],
+                    shapes: ['star'],
+                    gravity: 0.8,
+                    ticks: 200,
+                  });
+                }}
+                onMouseLeave={() => setIsHoveringTelescope(false)}
+                className="text-theme-accent hover:text-white transition-colors w-14 h-14 rounded-full bg-theme-card border border-theme-accent/30 hover:bg-theme-accent/40 flex items-center justify-center btn-tactile animate-[pulse_3s_ease-in-out_infinite] hover:animate-none shadow-[0_0_15px_color-mix(in_srgb,var(--color-theme-accent)_40%,transparent)] relative z-50"
+                title="Посмотреть на звезды"
+              >
+                <Telescope className="w-6 h-6" />
+              </button>
+            )}
             <button
               onClick={toggleTimer}
               className={`btn-tactile w-20 h-20 ${isOvertime && sessionMode === 'focus' ? 'bg-theme-success hover:bg-theme-success/90' : 'bg-theme-accent hover:bg-theme-accent/90'} text-white rounded-full flex items-center justify-center shadow-[0_0_40px_rgba(37,99,235,0.3)]`}
@@ -849,14 +1462,14 @@ export default function FocusMode({
 
             <button
               onClick={resetTimer}
-              className="btn-tactile w-14 h-14 bg-theme-card border border-theme-border hover:bg-[#20242B] text-slate-400 rounded-full flex items-center justify-center"
+              className="btn-tactile w-14 h-14 bg-theme-card border border-theme-border hover:bg-[#20242B] text-theme-muted rounded-full flex items-center justify-center"
             >
               <span className="material-symbols-outlined">{isDimoon ? "stars" : "restart_alt"}</span>
             </button>
           </div>
 
           <AnimatePresence>
-            {isOvertime && !isActive && (
+            {isOvertime && (
               <motion.div 
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -918,7 +1531,7 @@ export default function FocusMode({
           <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
-            className="w-1/2 h-full flex flex-col justify-center pt-24 pb-12 pr-12"
+            className="w-full lg:w-1/2 h-auto lg:h-full flex flex-col justify-center lg:pt-24 pb-12 lg:pr-12"
           >
             <div className="bg-theme-card border border-theme-border rounded-3xl p-8 h-full max-h-[800px] overflow-y-auto shadow-2xl relative">
               <div className="sticky top-0 bg-theme-card pb-6 mb-6 border-b border-theme-border flex items-center gap-3">
@@ -981,5 +1594,7 @@ export default function FocusMode({
         )}
       </AnimatePresence>
     </div>
+    )}
+    </>
   );
 }

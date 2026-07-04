@@ -9,6 +9,7 @@ export interface SubTask {
 
 export interface Task {
   id: string;
+  disciplineId?: string;
   title: string;
   description?: string;
   status: TaskStatus;
@@ -48,7 +49,19 @@ export interface InboxItem {
   };
 }
 
-export type Tab = 'dashboard' | 'disciplines' | 'statistics' | 'settings';
+export interface Session {
+  id: string;
+  startTime: string; // ISO
+  duration: number; // minutes
+  disciplineId: string | 'free';
+  isDeepWork: boolean; // no pauses
+  energy: EnergyLevel;
+  isEarlyMorning: boolean; // before 9 AM
+  taskTitle?: string;
+  categoryColor?: string;
+}
+
+export type Tab = 'dashboard' | 'disciplines' | 'statistics' | 'settings' | 'profile';
 
 export function formatDate(date: Date): string {
   const year = date.getFullYear();

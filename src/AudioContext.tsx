@@ -1,177 +1,61 @@
 import React, { createContext, useContext, useState, useRef, useEffect } from 'react';
-
 interface AudioContextType {
-  activeSounds: Record<string, { volume: number, isPlaying: boolean }>;
+  activeSounds: Record<string, { volume: number, isPlaying: boolean, waveform?: string }>;
+  setSoundWaveform: (id: string, waveform: string) => void;
   toggleSound: (soundId: string) => void;
   setSoundVolume: (soundId: string, volume: number) => void;
   stopAll: () => void;
 }
-
 const AudioContext = createContext<AudioContextType>({
   activeSounds: {},
   toggleSound: () => {},
   setSoundVolume: () => {},
   stopAll: () => {},
 });
-
 export const useGlobalAudio = () => useContext(AudioContext);
-
 export const sounds = [
-  { id: 'white', name: 'Белый шум', type: 'synth' },
-  { id: 'pink', name: 'Розовый шум', type: 'synth' },
-  { id: 'brown', name: 'Коричневый шум', type: 'synth' },
-  { id: 'rain', name: 'Шум дождя', type: 'synth' },
-  { id: 'space', name: 'Шум внутри МКС', type: 'synth' }
-];
-
-// Synth Engine
-class AudioEngine {
-  ctx: AudioContext | null = null;
-  nodes: Record<string, { source: AudioBufferSourceNode | OscillatorNode, gain: GainNode, extra?: AudioNode[] }> = {};
-
-  init() {
-    if (!this.ctx) {
-      this.ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-    }
-  }
-
-  createNoiseBuffer(type: 'white' | 'pink' | 'brown' | 'rain' | 'space') {
-    if (!this.ctx) return null;
-    const bufferSize = this.ctx.sampleRate * 2;
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const output = buffer.getChannelData(0);
-    
-    let b0=0, b1=0, b2=0, b3=0, b4=0, b5=0, b6=0;
-    
-    for (let i = 0; i < bufferSize; i++) {
-      let white = Math.random() * 2 - 1;
-      if (type === 'white') {
-        output[i] = white * 0.1;
-      } else if (type === 'pink') {
-        b0 = 0.99886 * b0 + white * 0.0555179;
-        b1 = 0.99332 * b1 + white * 0.0750759;
-        b2 = 0.96900 * b2 + white * 0.1538520;
-        b3 = 0.86650 * b3 + white * 0.3104856;
-        b4 = 0.55000 * b4 + white * 0.5329522;
-        b5 = -0.7616 * b5 - white * 0.0168980;
-        output[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.02;
-        b6 = white * 0.115926;
-      } else { // brown / rain / space
-        b0 = (b0 + (0.02 * white)) / 1.02;
-        output[i] = b0 * 0.1;
-      }
-    }
-    return buffer;
-  }
-
-  play(id: string, volume: number) {
-    this.init();
-    if (!this.ctx) return;
-    
-    // Stop if already playing
-    this.stop(id);
-
-    const gainNode = this.ctx.createGain();
-    gainNode.gain.value = volume;
-    gainNode.connect(this.ctx.destination);
-
-    let source;
-    let extraNodes: AudioNode[] = [];
-
-    if (id === 'space') {
-      // Space rumble = heavily lowpassed brown noise + subtle low sine
-      const buffer = this.createNoiseBuffer('brown');
-      source = this.ctx.createBufferSource();
-      if (buffer) source.buffer = buffer;
-      source.loop = true;
-
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 100;
-      
-      const osc = this.ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = 60;
-      const oscGain = this.ctx.createGain();
-      oscGain.gain.value = 0.5;
-      osc.connect(oscGain);
-      oscGain.connect(gainNode);
-      osc.start();
-
-      source.connect(filter);
-      filter.connect(gainNode);
-      
-      extraNodes = [filter, osc, oscGain];
-    } else if (id === 'rain') {
-      // Rain = pink noise with lowpass + LFO on gain for wind effect
-      const buffer = this.createNoiseBuffer('pink');
-      source = this.ctx.createBufferSource();
-      if (buffer) source.buffer = buffer;
-      source.loop = true;
-
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 1000;
-
-      source.connect(filter);
-      filter.connect(gainNode);
-      extraNodes = [filter];
-    } else {
-      // Standard noises
-      const buffer = this.createNoiseBuffer(id as any);
-      source = this.ctx.createBufferSource();
-      if (buffer) source.buffer = buffer;
-      source.loop = true;
-      source.connect(gainNode);
-    }
-
-    source.start();
-    this.nodes[id] = { source, gain: gainNode, extra: extraNodes };
-  }
-
-  setVolume(id: string, volume: number) {
-    if (this.nodes[id]) {
-      this.nodes[id].gain.gain.linearRampToValueAtTime(volume, this.ctx!.currentTime + 0.1);
-    }
-  }
-
-  stop(id: string) {
-    if (this.nodes[id]) {
-      try {
-        this.nodes[id].source.stop();
-        if (this.nodes[id].extra) {
-          this.nodes[id].extra!.forEach(n => {
-            if (n instanceof OscillatorNode) n.stop();
-            n.disconnect();
-          });
-        }
-        this.nodes[id].gain.disconnect();
-      } catch (e) {}
-      delete this.nodes[id];
-    }
-  }
+  { id: 'white', name: 'Белый шум', type: 'synth', category: 'Шумы' },
+  { id: 'pink', name: 'Розовый шум', type: 'synth', category: 'Шумы' },
+  { id: 'brown', name: 'Коричневый шум', type: 'synth', category: 'Шумы' },
+  { id: 'space', name: 'Шум внутри МКС', type: 'synth', category: 'Шумы' },
   
-  stopAll() {
-    Object.keys(this.nodes).forEach(id => this.stop(id));
-  }
-}
+  { id: 'rain', name: 'Шум дождя', type: 'synth', category: 'Природа' },
+  { id: 'sea', name: 'Море', type: 'synth', category: 'Природа' },
+  { id: 'birds', name: 'Пение птиц', type: 'synth', category: 'Природа' },
+  { id: 'tibetan_birds', name: 'Тибетская флейта и птицы', type: 'synth', category: 'Природа' },
+  { id: 'morning_birds', name: 'Утренние песни птиц', type: 'file', url: '/Утренние песни птиц.mp3', category: 'Природа' },
+  { id: 'nightingale', name: 'Соловей', type: 'file', url: '/Соловей.mp3', category: 'Природа' },
+  { id: 'birds_mountain', name: 'Песни птиц в горах', type: 'file', url: '/Песни птиц в горах.mp3', category: 'Природа' },
+  { id: 'cuckoo', name: 'Кукушка', type: 'file', url: '/Кукушка.mp3', category: 'Природа' },
 
+  { id: 'minecraft', name: 'Minecraft (Генеративная)', type: 'synth', category: 'Музыка' },
+  { id: 'river_piano', name: 'Река и фортепиано', type: 'synth', category: 'Музыка' },
+  { id: 'sea_piano_flute', name: 'Море, фортепиано и флейта', type: 'synth', category: 'Музыка' },
+  { id: 'mc_aria_math', name: 'Aria Math', type: 'file', url: '/майнкрафт - Aria Math.mp3', category: 'Музыка' },
+  { id: 'mc_moog_city', name: 'Moog City', type: 'file', url: '/майнкрафт - C418-Moog-City.mp3', category: 'Музыка' },
+  
+  { id: 'freq_852', name: '852 Hz (Интуиция)', type: 'synth', category: 'Частоты' },
+  { id: 'freq_5208', name: '5208 Hz (Восстановление)', type: 'synth', category: 'Частоты' },
+  { id: 'freq_2675', name: '2675 Hz (Резонанс)', type: 'synth', category: 'Частоты' },
+  { id: 'freq_8000', name: '8000 Hz (Высокая)', type: 'synth', category: 'Частоты' },
+  { id: 'bass_sweep', name: 'Deep Bass Sweep (20-200Hz)', type: 'synth', category: 'Частоты', warning: 'Внимание: Низкие частоты (20-200Гц). Используйте качественные наушники. Начните с минимальной громкости.' },
+  { id: 'full_sweep', name: 'Full Sweep (0-20kHz)', type: 'synth', category: 'Частоты', warning: 'КРИТИЧЕСКОЕ ПРЕДУПРЕЖДЕНИЕ: Сканирование всего спектра (0-20000Гц). Может вызвать дискомфорт или повреждение оборудования. Установите громкость ниже 10%.' }
+];
+// Synth Engine
+import { AudioEngine } from "./AudioEngine";
 const engine = new AudioEngine();
-
 export function AudioProvider({ children }: { children: React.ReactNode }) {
   const [activeSounds, setActiveSounds] = useState<Record<string, { volume: number, isPlaying: boolean }>>({});
-
   const toggleSound = (soundId: string) => {
     setActiveSounds(prev => {
-      const current = prev[soundId] || { volume: 0.5, isPlaying: false };
+      const current = prev[soundId] || { volume: 0.5, isPlaying: false, waveform: 'sine' };
       const newIsPlaying = !current.isPlaying;
-      
       if (newIsPlaying) {
-        engine.play(soundId, current.volume);
+        const soundDef = sounds.find(s => s.id === soundId);
+        engine.play(soundId, current.volume, { waveform: current.waveform, type: soundDef?.type, url: (soundDef as any)?.url });
       } else {
         engine.stop(soundId);
       }
-      
       return {
         ...prev,
         [soundId]: {
@@ -181,15 +65,27 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       };
     });
   };
-
+  const setSoundWaveform = (soundId: string, waveform: string) => {
+    setActiveSounds(prev => {
+      const current = prev[soundId] || { volume: 0.5, isPlaying: false, waveform: 'sine' };
+      if (current.isPlaying) {
+        engine.setWaveform(soundId, waveform as any);
+      }
+      return {
+        ...prev,
+        [soundId]: {
+          ...current,
+          waveform
+        }
+      };
+    });
+  };
   const setSoundVolume = (soundId: string, volume: number) => {
     setActiveSounds(prev => {
       const current = prev[soundId] || { volume: 0.5, isPlaying: false };
-      
       if (current.isPlaying) {
         engine.setVolume(soundId, volume);
       }
-      
       return {
         ...prev,
         [soundId]: {
@@ -199,7 +95,6 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       };
     });
   };
-
   const stopAll = () => {
     engine.stopAll();
     setActiveSounds(prev => {
@@ -210,9 +105,8 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       return newState;
     });
   };
-
   return (
-    <AudioContext.Provider value={{ activeSounds, toggleSound, setSoundVolume, stopAll }}>
+    <AudioContext.Provider value={{ activeSounds, toggleSound, setSoundVolume, setSoundWaveform, stopAll }}>
       {children}
     </AudioContext.Provider>
   );

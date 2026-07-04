@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { Discipline, Task } from '../types';
 import { calculateStreak, calculateGlobalStreak, formatDate, getPast7Days } from '../types';
 import { motion } from 'motion/react';
@@ -37,10 +37,28 @@ function MiniCircularProgress({ percentage, color }: { percentage: number, color
   );
 }
 
-export default function Dashboard({ disciplines, toggleDay, startFocus, stats, updateWeeklyGoal, addDiscipline }: any) {
+export default function Dashboard({ disciplines, toggleDay, startFocus, stats, updateWeeklyGoal, updateDailyGoal, claimBonusDust, addDiscipline }: any) {
   const [isEditingGoal, setIsEditingGoal] = useState(false);
   const [goalInput, setGoalInput] = useState(stats?.weeklyGoal || 10);
+  const [isEditingDailyGoal, setIsEditingDailyGoal] = useState(false);
+  const [dailyGoalInput, setDailyGoalInput] = useState(stats?.dailyGoal || 120);
   const [isAdding, setIsAdding] = useState(false);
+  
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  const toggleExpand = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpandedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const [claimedWeekly, setClaimedWeekly] = useState(false);
+  const [claimedDaily, setClaimedDaily] = useState(false);
   const today = formatDate(new Date());
   const past7Days = getPast7Days();
   
@@ -50,6 +68,13 @@ export default function Dashboard({ disciplines, toggleDay, startFocus, stats, u
   const todayMinutes = stats?.dailyMinutes?.[new Date().toISOString().split('T')[0]] || 0;
   const todayHours = Math.floor(todayMinutes / 60);
   const todayMins = todayMinutes % 60;
+  
+  const dailyGoal = stats?.dailyGoal || 120; // default 120 mins (2 hours)
+  const rawDailyPercent = (todayMinutes / dailyGoal) * 100;
+  const dailyProgressPercent = Math.min(rawDailyPercent, 100);
+  const isDailyGoalExceeded = rawDailyPercent > 100;
+  const excessDailyPercent = isDailyGoalExceeded ? (rawDailyPercent - 100) : 0;
+  const remainingDailyMins = Math.max(dailyGoal - todayMinutes, 0);
 
   // Calculate this week's progress
   const getWeekProgress = () => {
@@ -69,8 +94,12 @@ export default function Dashboard({ disciplines, toggleDay, startFocus, stats, u
 
   const weeklyProgress = getWeekProgress();
   const weeklyGoal = stats?.weeklyGoal || 10;
-  const progressPercent = Math.min((weeklyProgress / weeklyGoal) * 100, 100);
+  const rawProgressPercent = (weeklyProgress / weeklyGoal) * 100;
+  const progressPercent = Math.min(rawProgressPercent, 100);
+  const isGoalExceeded = rawProgressPercent > 100;
+  const excessPercent = isGoalExceeded ? (rawProgressPercent - 100) : 0;
   const remainingHours = Math.max(weeklyGoal - weeklyProgress, 0).toFixed(1);
+  const excessHours = Math.max(weeklyProgress - weeklyGoal, 0).toFixed(1);
 
   let suggestedTask: { task: Task, disciplineName: string } | null = null;
   for (const d of disciplines) {
@@ -98,10 +127,10 @@ export default function Dashboard({ disciplines, toggleDay, startFocus, stats, u
   const greetingEmoji = isDimoonBase ? '🌖' : '👋';
 
   return (
-    <div className="p-4 md:p-8 max-w-5xl mx-auto pb-24 md:pb-8">
+    <div className="p-4 md:p-8 max-w-5xl mx-auto pb-24 xl:pb-8">
       <div className="flex flex-col md:flex-row items-start md:items-end justify-between mb-8 pt-4 md:pt-0 gap-4">
         <div>
-          <h1 className="text-3xl md:text-4xl font-bold text-theme-text mb-2">{greeting} {greetingEmoji}</h1>
+          <h1 className="text-3xl md:text-4xl font-bold text-theme-text mb-2">{greeting}, {stats?.userName || 'Гость'} {greetingEmoji}</h1>
           <p className="text-base md:text-lg text-theme-muted">Что будем делать прямо сейчас?</p>
         </div>
         
@@ -143,8 +172,8 @@ export default function Dashboard({ disciplines, toggleDay, startFocus, stats, u
                 {suggestedTask.task.energy === 'high' && <span className="bg-orange-500 text-white text-xs px-2 py-1 rounded-md font-medium">🧠 High Energy</span>}
                 {suggestedTask.task.energy === 'low' && <span className="bg-theme-success text-white text-xs px-2 py-1 rounded-md font-medium">🔋 Low Energy</span>}
               </div>
-              <h2 className="text-2xl md:text-3xl font-bold mb-1">{suggestedTask.task.title}</h2>
-              {suggestedTask.task.description && <p className="text-white/80 max-w-lg">{suggestedTask.task.description}</p>}
+              <h2 className="text-2xl md:text-3xl font-bold mb-1 truncate w-full" title={suggestedTask.task.title}>{suggestedTask.task.title}</h2>
+              {suggestedTask.task.description && <p className="text-white/80 max-w-lg truncate w-full" title={suggestedTask.task.description}>{suggestedTask.task.description}</p>}
             </div>
             <button 
               onClick={() => startFocus(suggestedTask?.task)}
@@ -233,17 +262,35 @@ export default function Dashboard({ disciplines, toggleDay, startFocus, stats, u
               <circle cx="32" cy="32" r="28" fill="none" strokeWidth="6" className="stroke-slate-100 dark:stroke-slate-800" />
               <circle cx="32" cy="32" r="28" fill="none" strokeWidth="6" strokeLinecap="round" className="stroke-theme-accent transition-all duration-1000" strokeDasharray="175.93" strokeDashoffset={175.93 - (175.93 * progressPercent) / 100} />
             </svg>
-            <span className="absolute text-sm font-bold text-theme-text">{Math.round(progressPercent)}%</span>
+            <span className="absolute text-sm font-bold text-theme-text">{Math.round(rawProgressPercent)}%</span>
           </div>
         </motion.div>
       </div>
 
-      <h2 className="text-xl font-bold text-theme-text mb-4 flex items-center gap-2">
-        <span className="material-symbols-outlined text-theme-accent text-xl">today</span>
-        Оставшиеся дисциплины на сегодня
-      </h2>
+      <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-6 gap-4">
+        <h2 className="text-xl font-bold text-theme-text flex items-center gap-2">
+          <span className="material-symbols-outlined text-theme-accent text-xl">today</span>
+          Оставшиеся дисциплины на сегодня
+        </h2>
+        <div className="flex bg-theme-bg/50 border border-theme-border rounded-xl p-1">
+          <button 
+            onClick={() => setViewMode('grid')}
+            className={`p-1.5 rounded-lg transition-all ${viewMode === 'grid' ? 'bg-theme-card shadow-sm text-theme-accent' : 'text-theme-muted hover:text-theme-text'}`}
+            title="Сетка"
+          >
+            <span className="material-symbols-outlined text-[20px]">grid_view</span>
+          </button>
+          <button 
+            onClick={() => setViewMode('list')}
+            className={`p-1.5 rounded-lg transition-all ${viewMode === 'list' ? 'bg-theme-card shadow-sm text-theme-accent' : 'text-theme-muted hover:text-theme-text'}`}
+            title="Список"
+          >
+            <span className="material-symbols-outlined text-[20px]">view_list</span>
+          </button>
+        </div>
+      </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className={viewMode === 'grid' ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" : "flex flex-col gap-3"}>
         {disciplines.length === 0 ? (
           <div className="glass-panel p-6 rounded-2xl col-span-full text-theme-muted">Нет дисциплин. Перейдите на вкладку «Дисциплины», чтобы добавить новую.</div>
         ) : (
@@ -251,86 +298,173 @@ export default function Dashboard({ disciplines, toggleDay, startFocus, stats, u
             const isDone = !!d.history[today];
             const { completed, total } = getDisciplineProgress(d);
             const percentage = total > 0 ? (completed / total) * 100 : 0;
+            const isExpanded = expandedIds.has(d.id);
+
+            if (viewMode === 'list') {
+              return (
+                <motion.div 
+                  key={d.id}
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: idx * 0.03 }}
+                  className={`glass-panel rounded-xl flex flex-col transition-all border border-theme-border/50 group overflow-hidden ${isDone ? 'opacity-60' : 'hover:border-theme-accent/30'}`}
+                >
+                  <div className="flex items-center gap-3 p-3 cursor-pointer" onClick={(e) => toggleExpand(d.id, e)}>
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); if (!isDone) toggleDay(d.id, today); }}
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-all ${isDone ? 'bg-theme-accent border-theme-accent text-white' : 'bg-theme-bg border-theme-border text-transparent hover:border-theme-accent group-hover:text-theme-accent/40'}`}
+                    >
+                      <span className="material-symbols-outlined text-[16px]">{isDone ? 'check' : 'play_arrow'}</span>
+                    </button>
+                    <div className="w-8 h-8 rounded-lg bg-theme-bg/50 border border-theme-border flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[18px] text-theme-accent">{d.icon}</span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h3 className={`text-sm font-bold truncate ${isDone ? 'text-theme-muted line-through' : 'text-theme-text'}`}>{d.name}</h3>
+                      <div className="flex items-center gap-3 mt-0.5">
+                        <span className="text-[9px] text-theme-muted uppercase font-bold tracking-widest">{isDone ? 'Завершено' : 'В процессе'}</span>
+                        <div className="flex items-center gap-1">
+                          <span className="material-symbols-outlined text-orange-400 text-[10px]" style={{fontVariationSettings: "'FILL' 1"}}>local_fire_department</span>
+                          <span className="text-[10px] font-bold text-theme-muted">{calculateStreak(d.history)}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <div className="hidden sm:flex flex-col items-end mr-2">
+                        <span className="text-[10px] font-bold text-theme-text">{Math.round(percentage)}%</span>
+                        <div className="w-16 h-1 bg-theme-bg rounded-full overflow-hidden mt-1">
+                          <div className="h-full bg-theme-accent" style={{ width: `${percentage}%` }}></div>
+                        </div>
+                      </div>
+                      <span className="material-symbols-outlined text-theme-muted text-[18px] transition-transform" style={{ transform: isExpanded ? 'rotate(180deg)' : 'none' }}>expand_more</span>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <motion.div 
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      className="overflow-hidden bg-theme-bg/20 border-t border-theme-border/30"
+                    >
+                      <div className="p-4 space-y-4">
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="p-3 bg-theme-card/50 rounded-xl border border-theme-border/50">
+                            <p className="text-[9px] text-theme-muted uppercase font-bold tracking-wider mb-1">Прогресс</p>
+                            <p className="text-lg font-bold text-theme-text">{completed} / {total}</p>
+                          </div>
+                          <div className="p-3 bg-theme-card/50 rounded-xl border border-theme-border/50">
+                            <p className="text-[9px] text-theme-muted uppercase font-bold tracking-wider mb-1">Фокус сегодня</p>
+                            <p className="text-lg font-bold text-theme-text">{d.history[today] || 0} мин</p>
+                          </div>
+                        </div>
+                        <div className="space-y-1.5">
+                          <p className="text-[9px] text-theme-muted font-bold uppercase tracking-wider">История (7 дней)</p>
+                          <div className="flex gap-1 justify-between h-5">
+                            {past7Days.slice().reverse().map((date) => (
+                              <div key={date} className={`flex-1 rounded-sm border transition-all ${date > today ? 'bg-theme-bg/20 border-transparent opacity-20' : d.history[date] ? 'bg-theme-accent border-theme-accent shadow-sm' : 'bg-theme-bg/50 border-theme-border opacity-30'}`}></div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </motion.div>
+              );
+            }
 
             return (
               <motion.div 
                 key={d.id}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 + idx * 0.05 }}
-                className={`glass-panel rounded-[24px] p-6 flex flex-col transition-all cursor-pointer group hover:scale-[1.02] hover:shadow-xl ${isDone ? 'opacity-75' : ''}`}
-                style={{ '--theme-accent': d.color || 'var(--color-theme-accent)' } as any}
-                onClick={() => {
-                  if (!isDone) toggleDay(d.id, today);
-                }}
+                transition={{ delay: idx * 0.05 }}
+                className={`glass-panel rounded-2xl flex flex-col transition-all group border border-theme-border/50 overflow-hidden ${isDone ? 'opacity-60' : 'hover:border-theme-accent/30 hover:shadow-xl'}`}
+                onClick={(e) => toggleExpand(d.id, e)}
               >
-                <div className="flex items-center justify-between mb-4">
-                  <div className={`px-3 py-1 rounded-full text-xs font-semibold ${isDone ? 'bg-theme-accent/20 text-theme-accent' : 'bg-theme-accent/10 text-theme-accent'}`}>
-                    {isDone ? '✓ Выполнено' : '● Фокус сегодня'}
-                  </div>
-                  <div className="w-10 h-10 bg-theme-bg/50 rounded-xl border border-theme-border flex items-center justify-center text-theme-muted">
-                    <span className="material-symbols-outlined text-lg text-theme-accent">{d.icon}</span>
-                  </div>
-                </div>
-
-                <h3 className={`font-bold text-2xl leading-tight mb-6 transition-colors ${isDone ? 'text-theme-muted line-through' : 'text-theme-text'}`}>
-                  {d.name}
-                </h3>
-
-                <div className="flex items-center justify-between mb-6">
-                  <div>
-                    <p className="text-theme-muted text-sm font-medium mb-1">Прогресс</p>
-                    <p className="text-3xl font-bold text-theme-text">{Math.round(percentage)}%</p>
-                  </div>
-                  <MiniCircularProgress percentage={percentage} color={d.color || 'var(--color-theme-accent)'} />
-                </div>
-
-                <div className="mt-auto">
-                  <p className="text-theme-muted text-sm font-medium mb-2">Последние 7 дней</p>
-                  <div className="flex gap-1.5 justify-between h-8">
-                    {past7Days.slice().reverse().map((date) => {
-                      const doneDay = !!d.history[date];
-                      const isToday = date === today;
-                      const isFuture = date > today;
-                      return (
-                        <div 
-                          key={date} 
-                          className={`flex-1 flex items-center justify-center rounded-md transition-all h-full ${
-                            isFuture ? 'bg-theme-bg/30 opacity-20' :
-                            doneDay ? 'bg-theme-accent shadow-lg shadow-theme-accent/20 border-theme-accent' 
-                            : isToday ? 'bg-theme-accent/20 border border-theme-accent/50 animate-pulse' 
-                            : 'bg-theme-bg border border-theme-border opacity-40'
-                          }`}
-                          title={date}
-                        >
-                          {!isFuture && (
-                            doneDay ? (
-                              <svg className="w-4 h-4 text-white drop-shadow-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
-                                <polyline points="20 6 9 17 4 12"></polyline>
-                              </svg>
-                            ) : (
-                              <div className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-theme-muted/50" />
-                            )
-                          )}
+                <div className="p-5 flex flex-col gap-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 bg-theme-accent/10 rounded-2xl flex items-center justify-center text-theme-accent border border-theme-accent/20">
+                        <span className="material-symbols-outlined text-[26px]">{d.icon}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className={`font-bold text-lg tracking-tight truncate max-w-[150px] ${isDone ? 'text-theme-muted line-through' : 'text-theme-text'}`}>{d.name}</h3>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <div className="flex items-center gap-1 bg-orange-400/10 px-1.5 py-0.5 rounded text-orange-500">
+                             <span className="material-symbols-outlined text-[10px]" style={{fontVariationSettings: "'FILL' 1"}}>local_fire_department</span>
+                             <span className="text-[10px] font-bold">{calculateStreak(d.history)}</span>
+                          </div>
+                          <span className="text-[10px] text-theme-muted font-bold uppercase tracking-widest">{isDone ? '✓ Готово' : '● В деле'}</span>
                         </div>
-                      );
-                    })}
+                      </div>
+                    </div>
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); if (!isDone) toggleDay(d.id, today); }}
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center border transition-all ${isDone ? 'bg-theme-accent border-theme-accent text-white shadow-lg shadow-theme-accent/30' : 'bg-theme-bg border-theme-border text-theme-accent hover:bg-theme-accent hover:text-white'}`}
+                    >
+                      <span className="material-symbols-outlined text-[20px]">{isDone ? 'check' : 'play_arrow'}</span>
+                    </button>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-theme-muted">
+                      <span>Прогресс</span>
+                      <span>{Math.round(percentage)}%</span>
+                    </div>
+                    <div className="h-1.5 w-full bg-theme-bg rounded-full overflow-hidden">
+                      <div className="h-full bg-theme-accent transition-all duration-700" style={{ width: `${percentage}%` }}></div>
+                    </div>
                   </div>
                 </div>
+
+                {isExpanded && (
+                  <motion.div 
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    className="overflow-hidden border-t border-theme-border/30 bg-theme-bg/10"
+                  >
+                    <div className="p-5 pt-2 space-y-5">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-theme-muted text-[10px] font-bold uppercase tracking-wider mb-1">Всего времени</p>
+                          <p className="text-2xl font-bold text-theme-text font-mono">{completed * 25}<span className="text-xs opacity-40 ml-1">мин</span></p>
+                        </div>
+                        <MiniCircularProgress percentage={percentage} color={d.color || 'var(--color-theme-accent)'} />
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="text-theme-muted text-[10px] font-bold uppercase tracking-wider">История активности</p>
+                        <div className="flex gap-1.5 justify-between h-6">
+                          {past7Days.slice().reverse().map((date) => {
+                            const doneDay = !!d.history[date];
+                            const isToday = date === today;
+                            const isFuture = date > today;
+                            return (
+                              <div key={date} className={`flex-1 rounded-md border transition-all ${isFuture ? 'bg-theme-bg/20 border-transparent opacity-10' : doneDay ? 'bg-theme-accent border-theme-accent shadow-sm' : isToday ? 'bg-theme-accent/10 border-theme-accent/30 animate-pulse' : 'bg-theme-bg/50 border-theme-border opacity-20'}`}></div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
               </motion.div>
             );
           })
+
         )}
         
         <button 
           onClick={() => setIsAdding(true)}
-          className="w-full flex flex-col items-center justify-center p-8 rounded-2xl border-2 border-dashed border-theme-border hover:border-theme-accent/50 hover:bg-theme-accent/5 transition-all group h-full min-h-[300px]"
+          className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-theme-border hover:border-theme-accent/50 hover:bg-theme-accent/5 transition-all group ${viewMode === 'list' ? 'p-3 flex-row gap-4 border-none bg-theme-card/30' : 'p-6 h-full min-h-[160px]'}`}
         >
-          <div className="w-12 h-12 rounded-full bg-theme-accent/10 text-theme-accent flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-            <span className="material-symbols-outlined text-2xl">add</span>
+          <div className="w-8 h-8 rounded-full bg-theme-accent/10 text-theme-accent flex items-center justify-center group-hover:scale-110 transition-transform">
+            <span className="material-symbols-outlined text-[20px]">add</span>
           </div>
-          <h3 className="text-xl font-bold text-theme-text mb-1">Новая дисциплина</h3>
-          <p className="text-theme-muted text-sm text-center">Создайте новую область для фокуса и установите цели.</p>
+          <div className={viewMode === 'list' ? 'flex-1 text-left' : 'text-center mt-2'}>
+            <h3 className="text-sm font-bold text-theme-text">Новая дисциплина</h3>
+            {viewMode === 'grid' && <p className="text-theme-muted text-[10px] uppercase tracking-wider font-bold mt-1">Добавить цель</p>}
+          </div>
         </button>
       </div>
 

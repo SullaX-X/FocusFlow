@@ -19,6 +19,8 @@ interface ThemeContextType {
   theme: Theme;
   setTheme: (t: Theme) => void;
   actualTheme: string;
+  showBackgroundEffects: boolean;
+  setShowBackgroundEffects: (v: boolean) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
@@ -26,19 +28,28 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>('system');
   const [actualTheme, setActualTheme] = useState<string>('dark');
+  const [showBackgroundEffects, setShowBackgroundEffects] = useState<boolean>(true);
 
   const ALL_THEMES = ['light', 'dark', 'system', 'nordic', 'latte', 'oled', 'liquid-glass', 'iman_love', 'dimoon', 'dimoon-blue'];
-  const DARK_THEMES = ['dark', 'nordic', 'oled', 'liquid-glass', 'dimoon', 'dimoon-blue'];
+  const DARK_THEMES = ['dark', 'nordic', 'oled', 'liquid-glass', 'iman_love', 'dimoon', 'dimoon-blue'];
 
   useEffect(() => {
-    const saved = localStorage.getItem('focusflow_theme') as Theme;
+    const saved = localStorage.getItem('focusmoon_theme') as Theme;
     if (ALL_THEMES.includes(saved)) {
       setThemeState(saved);
+    }
+    const savedEffects = localStorage.getItem('focusmoon_bg_effects');
+    if (savedEffects !== null) {
+      setShowBackgroundEffects(savedEffects === 'true');
     }
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('focusflow_theme', theme);
+    localStorage.setItem('focusmoon_bg_effects', showBackgroundEffects.toString());
+  }, [showBackgroundEffects]);
+
+  useEffect(() => {
+    localStorage.setItem('focusmoon_theme', theme);
     document.documentElement.classList.remove('light', 'dark', 'nordic', 'latte', 'oled', 'liquid-glass', 'iman_love', 'dimoon', 'dimoon-blue');
     
     let resolvedTheme = theme;
@@ -74,7 +85,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setTheme = (t: Theme) => setThemeState(t);
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, actualTheme }}>
+    <ThemeContext.Provider value={{ theme, setTheme, actualTheme, showBackgroundEffects, setShowBackgroundEffects }}>
       {children}
     </ThemeContext.Provider>
   );

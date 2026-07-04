@@ -1,11 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useTheme } from '../ThemeContext';
 
-export default function UserMenu({ className = "absolute top-4 right-4 z-[60]" }: { className?: string }) {
+export default function UserMenu({ className = "relative z-[60]", stats }: { className?: string, stats?: any }) {
   const [isOpen, setIsOpen] = useState(false);
   const [showThemes, setShowThemes] = useState(false);
   const { theme, setTheme } = useTheme();
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const userName = stats?.userName || 'Гость';
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -43,11 +45,35 @@ export default function UserMenu({ className = "absolute top-4 right-4 z-[60]" }
       {isOpen && (
         <div className="absolute top-full right-0 mt-2 w-64 glass-panel rounded-2xl shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 origin-top-right">
           <div className="p-4 border-b border-theme-border">
-            <p className="font-semibold text-theme-text">Гость</p>
-            <p className="text-xs text-theme-muted">В сети ☁️</p>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-semibold text-theme-text">{userName}</p>
+                <p className="text-xs text-theme-muted">В сети ☁️</p>
+              </div>
+              <button 
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('set_tab', { detail: 'profile' }));
+                  setIsOpen(false);
+                }}
+                className="w-8 h-8 rounded-lg bg-theme-accent/10 text-theme-accent flex items-center justify-center hover:bg-theme-accent/20 transition-colors"
+                title="Перейти в профиль"
+              >
+                <span className="material-symbols-outlined text-[18px]">open_in_new</span>
+              </button>
+            </div>
           </div>
 
           <div className="p-2 space-y-1">
+            <button 
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('set_tab', { detail: 'profile' }));
+                setIsOpen(false);
+              }}
+              className="w-full text-left px-2 py-2 rounded-xl text-sm flex items-center gap-3 text-theme-text hover:bg-theme-bg transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]">account_circle</span>
+              Профиль
+            </button>
             <button 
               onClick={() => setShowThemes(!showThemes)}
               className="w-full text-left px-2 py-2 rounded-xl text-sm flex items-center justify-between text-theme-text hover:bg-theme-bg transition-colors"

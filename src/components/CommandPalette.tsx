@@ -1,3 +1,4 @@
+import React from "react";
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Discipline, Task } from '../types';
@@ -5,24 +6,81 @@ import { useTheme } from '../ThemeContext';
 
 export const THEMES: ('light' | 'dark' | 'nordic' | 'latte' | 'oled' | 'liquid-glass' | 'iman_love' | 'dimoon' | 'dimoon-blue' | 'system')[] = ['light', 'dark', 'nordic', 'latte', 'oled', 'liquid-glass', 'iman_love', 'dimoon', 'dimoon-blue', 'system'];
 
+const THEME_COLORS: Record<string, {bg: string, card: string, accent: string}> = {
+  'light': { bg: '#f8fafc', card: '#ffffff', accent: '#2563eb' },
+  'dark': { bg: '#0f172a', card: '#1e293b', accent: '#2563eb' },
+  'nordic': { bg: '#2e3440', card: '#3b4252', accent: '#88c0d0' },
+  'latte': { bg: '#f5f1ea', card: '#ffffff', accent: '#bc6c25' },
+  'oled': { bg: '#000000', card: '#1a1a1a', accent: '#39ff14' },
+  'liquid-glass': { bg: '#0f172a', card: '#1e293b', accent: '#2563eb' },
+  'iman_love': { bg: '#fff5f7', card: '#fce7f3', accent: '#ec4899' },
+  'dimoon': { bg: '#050714', card: '#0b0e20', accent: '#fde047' },
+  'dimoon-blue': { bg: '#020617', card: '#0f172a', accent: '#38bdf8' },
+  'system': { bg: '#e2e8f0', card: '#94a3b8', accent: '#475569' }
+};
+
 export default function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, initialMode = 'root' }: { isOpen: boolean; onClose: () => void, disciplines: Discipline[], onQuickFocus: () => void, initialMode?: 'root' | 'themes' }) {
   const [query, setQuery] = useState('');
+  const [suggestion, setSuggestion] = useState('');
   const [mode, setMode] = useState<'root' | 'themes'>(initialMode);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const { theme, setTheme } = useTheme();
   const [originalTheme, setOriginalTheme] = useState(theme);
+  
+  const [favoriteThemes, setFavoriteThemes] = useState<string[]>(() => {
+    const saved = localStorage.getItem('favorite_themes');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  const quickActions = [
+    { id: 'action-new', icon: 'add', label: 'Создать задачу...', shortcut: 'N', alias: 'new', action: () => { onClose(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n' })); } },
+    { id: 'action-inbox', icon: 'inbox', label: 'Открыть Inbox', shortcut: 'I', alias: 'inbox', action: () => { onClose(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i' })); } },
+    { id: 'action-focus', icon: 'timer', label: 'Быстрый фокус (Свободная сессия)', shortcut: 'F', alias: 'focus', action: () => { onClose(); onQuickFocus(); }, isAccent: true },
+    { id: 'action-theme', icon: 'palette', label: 'Выбрать тему...', shortcut: 'T', alias: 'theme', action: () => { setMode('themes'); setQuery(''); } },
+  ];
+
+  const toggleFavoriteTheme = (e: React.MouseEvent, t: string) => {
+    e.stopPropagation();
+    setFavoriteThemes(prev => {
+      const newFavs = prev.includes(t) ? prev.filter(f => f !== t) : [...prev, t];
+      localStorage.setItem('favorite_themes', JSON.stringify(newFavs));
+      return newFavs;
+    });
+  };
 
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => inputRef.current?.focus(), 100);
       setMode(initialMode);
       setQuery('');
+      setSuggestion('');
       setSelectedIndex(0);
       setOriginalTheme(theme);
     }
   }, [isOpen, initialMode]);
+
+  // Autocomplete logic
+  useEffect(() => {
+    if (!query || mode !== 'root') {
+      setSuggestion('');
+      return;
+    }
+
+    const lowerQuery = query.toLowerCase();
+    const match = quickActions.find(a => 
+      a.alias.startsWith(lowerQuery) || 
+      a.label.toLowerCase().startsWith(lowerQuery)
+    );
+
+    if (match) {
+      const text = match.alias.startsWith(lowerQuery) ? match.alias : match.label;
+      setSuggestion(text.slice(query.length));
+    } else {
+      setSuggestion('');
+    }
+  }, [query, mode]);
 
   // Reset selected index when query or mode changes
   useEffect(() => {
@@ -39,23 +97,60 @@ export default function CommandPalette({ isOpen, onClose, disciplines, onQuickFo
     }
   });
 
-  const filteredTasks = allTasks.filter(t => 
-    t.task.title.toLowerCase().includes(query.toLowerCase()) || 
-    t.discipline.name.toLowerCase().includes(query.toLowerCase())
-  ).slice(0, 5);
+  const highlightMatch = (text: string, q: string) => {
+    if (!q) return text;
+    const parts = text.split(new RegExp(`(${q})`, 'gi'));
+    return (
+      <span>
+        {parts.map((part, i) => 
+          part.toLowerCase() === q.toLowerCase() 
+            ? <span key={i} className="text-theme-accent font-bold underline decoration-2 underline-offset-2">{part}</span> 
+            : part
+        )}
+      </span>
+    );
+  };
 
-  const filteredThemes = THEMES.filter(t => t.toLowerCase().includes(query.toLowerCase()));
+  const filteredTasks = query ? allTasks
+    .filter(t => 
+      t.task.title.toLowerCase().includes(query.toLowerCase()) || 
+      t.discipline.name.toLowerCase().includes(query.toLowerCase())
+    )
+    .sort((a, b) => {
+      const aPrefix = a.task.title.toLowerCase().startsWith(query.toLowerCase());
+      const bPrefix = b.task.title.toLowerCase().startsWith(query.toLowerCase());
+      if (aPrefix && !bPrefix) return -1;
+      if (!aPrefix && bPrefix) return 1;
+      return 0;
+    })
+    .slice(0, 5) : [];
 
-  const quickActions = [
-    { id: 'action-new', icon: 'add', label: 'Создать задачу...', shortcut: 'N', action: () => { onClose(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n' })); } },
-    { id: 'action-inbox', icon: 'inbox', label: 'Открыть Inbox', shortcut: 'I', action: () => { onClose(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i' })); } },
-    { id: 'action-focus', icon: 'timer', label: 'Быстрый фокус (Свободная сессия)', shortcut: 'F', action: () => { onClose(); onQuickFocus(); }, isAccent: true },
-    { id: 'action-theme', icon: 'palette', label: 'Выбрать тему...', shortcut: 'T', action: () => { setOriginalTheme(theme); setMode('themes'); setQuery(''); inputRef.current?.focus(); } },
-  ];
+  const sortedThemes = [...THEMES].sort((a, b) => {
+    const aFav = favoriteThemes.includes(a);
+    const bFav = favoriteThemes.includes(b);
+    if (aFav && !bFav) return -1;
+    if (!aFav && bFav) return 1;
+    return 0;
+  });
+
+  const filteredThemes = sortedThemes.filter(t => t.toLowerCase().includes(query.toLowerCase()));
+
+  const filteredActions = quickActions
+    .filter(a => 
+      a.label.toLowerCase().includes(query.toLowerCase()) || 
+      a.alias.toLowerCase().includes(query.toLowerCase())
+    )
+    .sort((a, b) => {
+      const aPrefix = a.alias.toLowerCase().startsWith(query.toLowerCase()) || a.label.toLowerCase().startsWith(query.toLowerCase());
+      const bPrefix = b.alias.toLowerCase().startsWith(query.toLowerCase()) || b.label.toLowerCase().startsWith(query.toLowerCase());
+      if (aPrefix && !bPrefix) return -1;
+      if (!aPrefix && bPrefix) return 1;
+      return 0;
+    });
 
   const currentItems = mode === 'themes' 
     ? filteredThemes 
-    : (query ? filteredTasks : quickActions);
+    : [...filteredTasks, ...filteredActions];
 
   // Preview theme on keyboard nav
   useEffect(() => {
@@ -75,45 +170,55 @@ export default function CommandPalette({ isOpen, onClose, disciplines, onQuickFo
     }
   }, [selectedIndex]);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (mode === 'themes') {
-          setTheme(originalTheme);
-          setMode('root');
-          setQuery('');
-        } else {
-          onClose();
-        }
-      } else if (e.key === 'Backspace' && query === '' && mode === 'themes') {
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      if (mode === 'themes') {
         setTheme(originalTheme);
         setMode('root');
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setSelectedIndex(prev => (prev + 1) % currentItems.length);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setSelectedIndex(prev => (prev - 1 + currentItems.length) % currentItems.length);
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        const selected = currentItems[selectedIndex];
-        if (!selected) return;
-
-        if (mode === 'themes') {
-          setTheme(selected as any);
-          onClose();
-        } else if (query) {
-          onClose(); // currently tasks just close the modal
-        } else {
-          (selected as any).action();
-        }
+        setQuery('');
+      } else {
+        onClose();
       }
-    };
-    if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
+    } else if (e.key === 'Backspace' && query === '' && mode === 'themes') {
+      setTheme(originalTheme);
+      setMode('root');
+    } else if (e.key === 'Tab') {
+      if (suggestion) {
+        e.preventDefault();
+        setQuery(query + suggestion);
+        setSuggestion('');
+      }
+    } else if (e.key === 'ArrowRight' && suggestion && inputRef.current?.selectionStart === query.length) {
+      e.preventDefault();
+      setQuery(query + suggestion);
+      setSuggestion('');
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (currentItems.length > 0) {
+        setSelectedIndex(prev => (prev + 1) % currentItems.length);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (currentItems.length > 0) {
+        setSelectedIndex(prev => (prev - 1 + currentItems.length) % currentItems.length);
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const selected = currentItems[selectedIndex];
+      if (!selected) return;
+
+      if (mode === 'themes') {
+        const t = selected as any;
+        setOriginalTheme(t);
+        setTheme(t);
+        onClose();
+      } else if (typeof selected === 'object' && selected !== null && 'action' in selected) {
+        (selected as any).action();
+      } else if (query) {
+        onClose(); // currently tasks just close the modal
+      }
     }
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, mode, originalTheme, query, setTheme, currentItems, selectedIndex]);
+  };
 
   return (
     <AnimatePresence>
@@ -135,7 +240,7 @@ export default function CommandPalette({ isOpen, onClose, disciplines, onQuickFo
             exit={{ opacity: 0, scale: 0.95, y: -20 }}
             className="fixed top-[15vh] md:top-1/4 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-2xl bg-theme-card border border-theme-border shadow-2xl rounded-2xl z-[100] overflow-hidden flex flex-col"
           >
-            <div className="flex items-center gap-3 px-4 py-4 border-b border-theme-border">
+            <div className="flex items-center gap-3 px-4 py-4 border-b border-theme-border relative">
               {mode === 'root' ? (
                 <span className="material-symbols-outlined text-slate-400">search</span>
               ) : (
@@ -151,115 +256,160 @@ export default function CommandPalette({ isOpen, onClose, disciplines, onQuickFo
                   arrow_back
                 </button>
               )}
-              <input
-                ref={inputRef}
-                type="text"
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                placeholder={mode === 'root' ? "Искать задачи, дисциплины или команды..." : "Поиск темы..."}
-                className="w-full bg-transparent text-theme-text outline-none text-lg"
-              />
+              <div className="flex-1 relative flex items-center">
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={query}
+                  onChange={e => setQuery(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={mode === 'root' ? "Искать задачи, дисциплины или команды..." : "Поиск темы..."}
+                  className="w-full bg-transparent text-theme-text outline-none text-lg z-10"
+                />
+                {suggestion && (
+                  <div className="absolute left-0 top-0 text-lg pointer-events-none opacity-30 select-none">
+                    <span className="invisible">{query}</span>
+                    <span>{suggestion}</span>
+                  </div>
+                )}
+              </div>
               <div className="bg-theme-border-bg text-theme-muted text-xs px-2 py-1 rounded font-mono">ESC</div>
             </div>
 
-            <div className="max-h-[60vh] overflow-y-auto p-2">
-              {mode === 'themes' ? (
-                <div>
-                  <div className="px-3 py-2 text-xs font-semibold text-slate-400 uppercase tracking-wider">Доступные темы</div>
-                  {filteredThemes.length === 0 ? (
-                    <div className="p-4 text-center text-theme-muted">Ничего не найдено.</div>
-                  ) : (
-                    filteredThemes.map((t, index) => {
-                      const isSelected = selectedIndex === index;
-                      return (
-                        <button 
-                          key={t}
-                          ref={el => itemRefs.current[index] = el}
-                          onMouseEnter={() => { setSelectedIndex(index); setTheme(t); }}
-                          onClick={() => {
-                            setTheme(t);
-                            onClose();
-                          }}
-                          className={`w-full text-left px-3 py-3 rounded-xl flex items-center justify-between group transition-colors ${isSelected ? 'bg-theme-accent/10' : 'hover:bg-theme-accent/5'}`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className={`w-8 h-8 rounded ${theme === t ? 'bg-theme-accent text-white' : 'bg-theme-border text-slate-500'} flex items-center justify-center`}>
-                              <span className="material-symbols-outlined text-sm">{theme === t ? 'check' : 'palette'}</span>
+            <div className="max-h-[60vh] overflow-y-auto p-2 custom-scrollbar">
+              <AnimatePresence mode="popLayout">
+                {mode === 'themes' ? (
+                  <motion.div 
+                    key="themes"
+                    initial={{ opacity: 0, x: 20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -20 }}
+                  >
+                    <div className="px-3 py-2 text-[10px] font-bold text-theme-muted uppercase tracking-[0.2em]">Доступные темы</div>
+                    {filteredThemes.length === 0 ? (
+                      <div className="p-8 text-center text-theme-muted italic">Ничего не найдено.</div>
+                    ) : (
+                      filteredThemes.map((t, index) => {
+                        const isSelected = selectedIndex === index;
+                        const isFavorite = favoriteThemes.includes(t);
+                        const colors = THEME_COLORS[t] || THEME_COLORS['system'];
+                        return (
+                          <motion.button 
+                            layout
+                            key={t}
+                            ref={el => itemRefs.current[index] = el}
+                            onMouseEnter={() => { setSelectedIndex(index); setTheme(t); }}
+                            onClick={() => {
+                              setOriginalTheme(t);
+                              setTheme(t);
+                              onClose();
+                            }}
+                            className={`w-full text-left px-4 py-3.5 rounded-2xl flex items-center justify-between group transition-all relative ${isSelected ? 'bg-theme-accent/10' : 'hover:bg-theme-bg/50'}`}
+                          >
+                            <div className="flex items-center gap-4">
+                              <div className={`w-10 h-10 rounded-xl ${theme === t ? 'bg-theme-accent text-white shadow-lg shadow-theme-accent/20' : 'bg-theme-bg text-theme-muted'} flex items-center justify-center transition-all`}>
+                                <span className="material-symbols-outlined text-[20px]">{theme === t ? 'check' : 'palette'}</span>
+                              </div>
+                              <div className={`text-sm font-bold tracking-tight ${theme === t ? 'text-theme-accent' : 'text-theme-text'}`}>
+                                {highlightMatch(t, query)}
+                              </div>
                             </div>
-                            <div className={`text-sm font-medium ${theme === t ? 'text-theme-accent' : 'text-theme-text'}`}>
-                              {t}
+                            
+                            <div className="flex items-center gap-5">
+                              <div className={`flex items-center gap-1.5 bg-theme-bg px-2.5 py-1.5 rounded-full border border-theme-border/50 shadow-inner transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+                                <div className="w-3.5 h-3.5 rounded-full border border-black/5" style={{ backgroundColor: colors.bg }}></div>
+                                <div className="w-3.5 h-3.5 rounded-full border border-black/5" style={{ backgroundColor: colors.card }}></div>
+                                <div className="w-3.5 h-3.5 rounded-full border border-black/5" style={{ backgroundColor: colors.accent }}></div>
+                              </div>
+  
+                              <div 
+                                onClick={(e) => toggleFavoriteTheme(e, t)}
+                                className={`material-symbols-outlined text-[20px] hover:scale-125 active:scale-90 transition-all ${isFavorite ? 'text-yellow-400 fill-1' : `text-theme-muted/30 hover:text-yellow-400 ${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}`}
+                                style={{ fontVariationSettings: isFavorite ? "'FILL' 1" : "'FILL' 0" }}
+                              >
+                                {isFavorite ? 'star' : 'star_border'}
+                              </div>
+                              <span className={`material-symbols-outlined text-theme-accent transition-all ${isSelected ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-2'}`}>keyboard_return</span>
                             </div>
+                          </motion.button>
+                        );
+                      })
+                    )}
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="root"
+                    initial={{ opacity: 0, x: -20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 20 }}
+                  >
+                    {query && filteredTasks.length === 0 && filteredActions.length === 0 ? (
+                      <div className="p-12 text-center text-theme-muted italic">Ничего не найдено. Попробуйте другой запрос.</div>
+                    ) : (
+                      <>
+                        {filteredTasks.length > 0 && (
+                          <div className="mb-4">
+                            <div className="px-3 py-2 text-[10px] font-bold text-theme-muted uppercase tracking-[0.2em] mb-1">Задачи</div>
+                            {filteredTasks.map((t, index) => {
+                              const isSelected = selectedIndex === index;
+                              return (
+                                <motion.button 
+                                  layout
+                                  key={t.task.id} 
+                                  ref={el => itemRefs.current[index] = el}
+                                  onMouseEnter={() => setSelectedIndex(index)}
+                                  onClick={() => onClose()}
+                                  className={`w-full text-left px-4 py-3.5 rounded-2xl flex items-center justify-between group transition-all ${isSelected ? 'bg-theme-accent/10 ring-1 ring-theme-accent/20' : 'hover:bg-theme-bg/50'}`}
+                                >
+                                  <div className="flex items-center gap-4">
+                                    <div className="w-10 h-10 rounded-xl bg-theme-bg flex items-center justify-center text-theme-muted group-hover:text-theme-accent transition-colors">
+                                      <span className="material-symbols-outlined text-[20px]">task_alt</span>
+                                    </div>
+                                    <div>
+                                      <div className={`text-sm font-bold tracking-tight ${isSelected ? 'text-theme-accent' : 'text-theme-text'}`}>{highlightMatch(t.task.title, query)}</div>
+                                      <div className="text-[11px] font-bold text-theme-muted uppercase tracking-wider opacity-60">{highlightMatch(t.discipline.name, query)}</div>
+                                    </div>
+                                  </div>
+                                  <span className={`material-symbols-outlined text-theme-accent transition-all ${isSelected ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-2'}`}>keyboard_return</span>
+                                </motion.button>
+                              );
+                            })}
                           </div>
-                          <span className={`material-symbols-outlined text-slate-300 transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0'}`}>keyboard_return</span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              ) : (
-                <>
-                  {query && filteredTasks.length === 0 ? (
-                    <div className="p-4 text-center text-theme-muted">Ничего не найдено.</div>
-                  ) : (
-                    <>
-                      {filteredTasks.length > 0 && (
-                        <div className="mb-2">
-                          <div className="px-3 py-2 text-xs font-semibold text-slate-400 uppercase tracking-wider">Задачи</div>
-                          {filteredTasks.map((t, index) => {
-                            const isSelected = selectedIndex === index;
-                            return (
-                              <button 
-                                key={t.task.id} 
-                                ref={el => itemRefs.current[index] = el}
-                                onMouseEnter={() => setSelectedIndex(index)}
-                                onClick={() => onClose()}
-                                className={`w-full text-left px-3 py-3 rounded-xl flex items-center justify-between group transition-colors ${isSelected ? 'bg-theme-accent/10 dark:bg-theme-accent/100/10' : 'hover:bg-theme-accent/5'}`}
-                              >
-                                <div className="flex items-center gap-3">
-                                  <div className="w-8 h-8 rounded bg-theme-border-bg flex items-center justify-center text-slate-500">
-                                    <span className="material-symbols-outlined text-sm">task_alt</span>
+                        )}
+                        
+                        {filteredActions.length > 0 && (
+                          <div>
+                            <div className="px-3 py-2 text-[10px] font-bold text-theme-muted uppercase tracking-[0.2em] mb-1">Быстрые действия</div>
+                            {filteredActions.map((action, actionIndex) => {
+                              const index = filteredTasks.length + actionIndex;
+                              const isSelected = selectedIndex === index;
+                              return (
+                                <motion.button 
+                                  layout
+                                  key={action.id}
+                                  ref={el => itemRefs.current[index] = el}
+                                  onMouseEnter={() => setSelectedIndex(index)}
+                                  onClick={action.action}
+                                  className={`w-full text-left px-4 py-4 rounded-2xl flex items-center gap-4 group transition-all ${isSelected ? 'bg-theme-accent shadow-[0_10px_25px_-10px_var(--theme-accent)] scale-[1.01] z-10' : 'hover:bg-theme-bg/50'}`}
+                                >
+                                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all ${isSelected ? 'bg-white text-theme-accent' : (action.isAccent ? 'bg-theme-accent/20 text-theme-accent' : 'bg-theme-bg text-theme-muted')}`}>
+                                    <span className="material-symbols-outlined text-[20px]">{action.icon}</span>
                                   </div>
-                                  <div>
-                                    <div className={`text-sm font-medium ${isSelected ? 'text-theme-accent' : 'text-theme-text'}`}>{t.task.title}</div>
-                                    <div className="text-xs text-slate-500">{t.discipline.name}</div>
-                                  </div>
-                                </div>
-                                <span className={`material-symbols-outlined text-slate-300 transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0'}`}>keyboard_return</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                      
-                      {!query && (
-                        <div>
-                          <div className="px-3 py-2 text-xs font-semibold text-slate-400 uppercase tracking-wider">Быстрые действия</div>
-                          {quickActions.map((action, index) => {
-                            const isSelected = selectedIndex === index;
-                            return (
-                              <button 
-                                key={action.id}
-                                ref={el => itemRefs.current[index] = el}
-                                onMouseEnter={() => setSelectedIndex(index)}
-                                onClick={action.action}
-                                className={`w-full text-left px-3 py-3 rounded-xl flex items-center gap-3 group transition-colors ${isSelected ? 'bg-theme-bg-bg' : 'hover:bg-theme-bg'}`}
-                              >
-                                <div className={`w-8 h-8 rounded flex items-center justify-center ${action.isAccent ? 'bg-theme-accent/20 text-theme-accent' : 'bg-theme-border text-slate-500'}`}>
-                                  <span className="material-symbols-outlined text-sm">{action.icon}</span>
-                                </div>
-                                <div className="text-sm font-medium text-theme-text">{action.label}</div>
-                                {action.shortcut && (
-                                  <div className="ml-auto bg-theme-border text-slate-500 text-xs px-2 py-1 rounded font-mono">{action.shortcut}</div>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </>
-              )}
+                                  <div className={`text-sm font-bold tracking-tight transition-colors ${isSelected ? 'text-white' : 'text-theme-text'}`}>{highlightMatch(action.label, query)}</div>
+                                  {action.shortcut && (
+                                    <div className={`ml-auto text-[10px] px-2 py-1 rounded-lg font-bold transition-colors ${isSelected ? 'bg-white/20 text-white' : 'bg-theme-bg text-theme-muted border border-theme-border/50'}`}>{action.shortcut}</div>
+                                  )}
+                                  <span className={`material-symbols-outlined text-white transition-all ${isSelected ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-2'}`}>keyboard_return</span>
+                                </motion.button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </motion.div>
         </>
@@ -267,3 +417,4 @@ export default function CommandPalette({ isOpen, onClose, disciplines, onQuickFo
     </AnimatePresence>
   );
 }
+
