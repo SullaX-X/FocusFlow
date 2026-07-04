@@ -51,7 +51,7 @@ export async function generateContent(prompt: string, apiKey: string) {
 
   if (provider === 'openai') {
     const baseUrl = localStorage.getItem('focusmoon_openai_url') || 'https://api.openai.com/v1';
-    const model = localStorage.getItem('focusmoon_openai_model') || 'google/gemini-flash-1.5';
+    const model = localStorage.getItem('focusmoon_openai_model') || 'google/gemini-2.0-flash';
     const openAiKey = localStorage.getItem('focusmoon_openai_key') || apiKey;
 
     // Clean up base URL and ensure it points to the right endpoint
@@ -109,7 +109,7 @@ export async function generateContent(prompt: string, apiKey: string) {
   }
 
   // Fallback / Default Gemini API
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
   
   const response = await fetch(url, {
     method: 'POST',
