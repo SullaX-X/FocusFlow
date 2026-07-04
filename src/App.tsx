@@ -29,7 +29,7 @@ import { syncToSheets, pullFromSheets } from './sheets';
 import { useTheme } from './ThemeContext';
 import { useGlobalAudio } from './AudioContext';
 
-const APP_VERSION = '1.9';
+const APP_VERSION = '2.3';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
@@ -41,6 +41,15 @@ export default function App() {
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [isHydrating, setIsHydrating] = useState(true);
   const [showChangelog, setShowChangelog] = useState(false);
+  const [isPageVisible, setIsPageVisible] = useState(true);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      setIsPageVisible(!document.hidden);
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
 
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState(false);
   const [stats, setStats] = useState({ weeklyGoal: 10, dailyMinutes: {}, disciplineMinutes: {} });
@@ -189,74 +198,31 @@ export default function App() {
       try {
         const remoteData = await pullFromSheets(webhookUrl);
         if (remoteData) {
-          // Robust merge for disciplines
-          if (remoteData.disciplines && Array.isArray(remoteData.disciplines)) {
-            setDisciplines(prev => {
-              const merged = [...prev];
-              remoteData.disciplines.forEach((rDisc: Discipline) => {
-                const lDiscIndex = merged.findIndex(d => d.id === rDisc.id);
-                if (lDiscIndex !== -1) {
-                  const lDisc = merged[lDiscIndex];
-                  // Merge history days
-                  const mergedHistory = { ...rDisc.history, ...lDisc.history };
-                  
-                  // Keep local discipline but merge history and potentially missing themes/tasks
-                  merged[lDiscIndex] = { 
-                    ...rDisc, 
-                    ...lDisc, 
-                    history: mergedHistory 
-                  };
-                } else {
-                  merged.push(rDisc);
-                }
-              });
-              previousDisciplines.current = merged;
-              return merged;
-            });
-          }
+          const syncWorker = new Worker(new URL('./workers/syncWorker.ts', import.meta.url), { type: 'module' });
           
-          // Robust merge for stats
-          if (remoteData.stats) {
-            setStats(prev => {
-              const mergedStats = { ...remoteData.stats, ...prev };
+          syncWorker.onmessage = (e) => {
+            const { type, payload } = e.data;
+            if (type === 'MERGE_COMPLETE') {
+              const { mergedDisciplines, mergedStats, mergedInbox } = payload;
+              setDisciplines(mergedDisciplines);
+              setStats(mergedStats);
+              previousDisciplines.current = mergedDisciplines;
               
-              // Max focusDust to avoid resets
-              mergedStats.focusDust = Math.max(Number(prev.focusDust) || 0, Number(remoteData.stats.focusDust) || 0);
-              
-              // Deep merge minutes maps - ensure we don't overwrite with lower values
-              if (remoteData.stats.dailyMinutes) {
-                const combinedDaily = { ...remoteData.stats.dailyMinutes };
-                Object.keys(prev.dailyMinutes || {}).forEach(date => {
-                  combinedDaily[date] = Math.max(combinedDaily[date] || 0, prev.dailyMinutes[date] || 0);
-                });
-                mergedStats.dailyMinutes = combinedDaily;
-              }
-              
-              if (remoteData.stats.disciplineMinutes) {
-                const combinedDisc = { ...remoteData.stats.disciplineMinutes };
-                Object.keys(prev.disciplineMinutes || {}).forEach(id => {
-                  combinedDisc[id] = Math.max(combinedDisc[id] || 0, prev.disciplineMinutes[id] || 0);
-                });
-                mergedStats.disciplineMinutes = combinedDisc;
-              }
-              
-              return mergedStats;
-            });
-          }
+              localStorage.setItem('focusmoon_inbox', JSON.stringify(mergedInbox));
+              window.dispatchEvent(new Event('focusmoon_inbox_updated'));
+              syncWorker.terminate();
+            }
+          };
 
-          // Robust merge for inbox
-          if (remoteData.inbox && Array.isArray(remoteData.inbox)) {
-            const currentInboxStr = localStorage.getItem('focusmoon_inbox');
-            const currentInbox = currentInboxStr ? JSON.parse(currentInboxStr) : [];
-            const mergedInbox = [...currentInbox];
-            remoteData.inbox.forEach((rItem: any) => {
-              if (!mergedInbox.find((i: any) => i.id === rItem.id)) {
-                mergedInbox.push(rItem);
-              }
-            });
-            localStorage.setItem('focusmoon_inbox', JSON.stringify(mergedInbox));
-            window.dispatchEvent(new Event('focusmoon_inbox_updated'));
-          }
+          syncWorker.postMessage({ 
+            type: 'MERGE_DATA', 
+            payload: { 
+              remoteData, 
+              localDisciplines: disciplines, 
+              localStats: stats,
+              localInbox: JSON.parse(localStorage.getItem('focusmoon_inbox') || '[]')
+            } 
+          });
         }
       } catch (e) {
         console.warn('Silent sync error (CORS/Deployment issue):', e);
@@ -595,6 +561,7 @@ export default function App() {
         task={focusTask === 'free' ? null : focusTask} 
         onClose={() => setFocusTask(null)} 
         focusTrigger={focusTrigger}
+        isPageVisible={isPageVisible}
         recordSession={(session) => {
           let discId = session.disciplineId;
           let color = 'var(--color-theme-accent)';

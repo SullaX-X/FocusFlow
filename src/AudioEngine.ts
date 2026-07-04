@@ -7,6 +7,19 @@ export class AudioEngine {
     if (!this.ctx) {
       this.ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
     }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume();
+    }
+  }
+
+  private checkState() {
+    if (!this.ctx) return;
+    const activeCount = Object.keys(this.nodes).length;
+    if (activeCount === 0 && this.ctx.state === 'running') {
+      this.ctx.suspend();
+    } else if (activeCount > 0 && this.ctx.state === 'suspended') {
+      this.ctx.resume();
+    }
   }
 
   createNoiseBuffer(type: 'white' | 'pink' | 'brown' | 'rain' | 'space' | 'fire' | 'wind' | 'crickets' | 'thunder') {
@@ -75,10 +88,14 @@ export class AudioEngine {
     };
     
     this.nodes[id] = localNode;
+    this.checkState();
 
     if (options?.type === 'file' && options?.url) {
       try {
-        const response = await fetch(options.url);
+        const relativePath = options.url.startsWith('/') ? options.url.slice(1) : options.url;
+        const absoluteUrl = new URL(relativePath, window.location.href).href;
+        
+        const response = await fetch(absoluteUrl);
         const arrayBuffer = await response.arrayBuffer();
         const audioBuffer = await this.ctx.decodeAudioData(arrayBuffer);
         
@@ -91,6 +108,13 @@ export class AudioEngine {
         source.start();
         
         localNode.source = source;
+        localNode.stopFn = () => {
+          try {
+            isPlaying = false;
+            source.stop();
+            source.disconnect();
+          } catch(e) {}
+        };
       } catch (e) {
         console.error("Failed to load or play audio file:", options.url, e);
       }
@@ -621,30 +645,47 @@ export class AudioEngine {
       const node = this.nodes[id];
       delete this.nodes[id];
       
-      if (node.stopFn) node.stopFn();
+      if (node.stopFn) {
+        try {
+          node.stopFn();
+        } catch(e) {}
+      }
+      
       if (node.intervals) {
-         node.intervals.forEach((i: any) => clearTimeout(i));
+         node.intervals.forEach((i: any) => {
+           clearTimeout(i);
+           clearInterval(i);
+         });
       }
       
       try {
         if (this.ctx) {
           node.gain.gain.cancelScheduledValues(this.ctx.currentTime);
           node.gain.gain.setValueAtTime(node.gain.gain.value, this.ctx.currentTime);
-          node.gain.gain.linearRampToValueAtTime(0.001, this.ctx.currentTime + 1.0);
+          node.gain.gain.linearRampToValueAtTime(0, this.ctx.currentTime + 1.0);
         }
         
+        // Final cleanup after fade out
         setTimeout(() => {
           try {
-            if (node.source) (node.source as any).stop();
+            if (node.source) {
+              if (node.source instanceof AudioBufferSourceNode || node.source instanceof OscillatorNode) {
+                try { node.source.stop(); } catch(e) {}
+              }
+              node.source.disconnect();
+            }
             if (node.extra) {
               node.extra.forEach((n: any) => {
-                if (n instanceof OscillatorNode) n.stop();
+                if (n instanceof OscillatorNode) {
+                  try { n.stop(); } catch(e) {}
+                }
                 n.disconnect();
               });
             }
             node.gain.disconnect();
+            this.checkState();
           } catch(e) {}
-        }, 1000);
+        }, 1100);
       } catch (e) {}
     }
   }

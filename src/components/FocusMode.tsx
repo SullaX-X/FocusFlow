@@ -7,10 +7,11 @@ import { useTheme } from "../ThemeContext";
 import { useBrowserEngagement } from "../hooks/useBrowserEngagement";
 import { Telescope } from "lucide-react";
 
-function BreathingText() {
+function BreathingText({ isPageVisible = true }: { isPageVisible?: boolean }) {
   const [text, setText] = useState('Вдох');
 
   useEffect(() => {
+    if (!isPageVisible) return;
     const cycle = () => {
       setText('Вдох');
       setTimeout(() => setText('Задержка'), 4000);
@@ -19,7 +20,7 @@ function BreathingText() {
     cycle();
     const interval = setInterval(cycle, 12000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isPageVisible]);
 
   return <>{text}</>;
 }
@@ -30,12 +31,14 @@ export default function FocusMode({
   addFocusMinutes,
   recordSession,
   focusTrigger,
+  isPageVisible = true,
 }: {
   task: Task | null;
   onClose: () => void;
   addFocusMinutes: (m: number, isOvertime?: boolean) => void;
   recordSession?: (session: any) => void;
   focusTrigger?: number;
+  isPageVisible?: boolean;
 }) {
   const { theme, actualTheme } = useTheme();
   const isDimoon = theme === 'dimoon' || actualTheme === 'dimoon' || theme === 'dimoon-blue' || actualTheme === 'dimoon-blue';
@@ -139,6 +142,49 @@ export default function FocusMode({
   const sessionStartTimeRef = useRef<string>(new Date().toISOString());
   const hasPausedRef = useRef<boolean>(false);
   const totalSessionMinutesRef = useRef<number>(0);
+  
+  const timerWorkerRef = useRef<Worker | null>(null);
+
+  useEffect(() => {
+    timerWorkerRef.current = new Worker(new URL('../workers/timerWorker.ts', import.meta.url), { type: 'module' });
+    
+    timerWorkerRef.current.onmessage = (e) => {
+      const { type, payload } = e.data;
+      if (type === 'TICK') {
+        const { secondsPassed } = payload;
+        
+        elapsedSecondsRef.current += secondsPassed;
+        if (elapsedSecondsRef.current >= 60) {
+          const minutesToAdd = Math.floor(elapsedSecondsRef.current / 60);
+          addFocusMinutes(minutesToAdd, isOvertime);
+          totalSessionMinutesRef.current += minutesToAdd;
+          elapsedSecondsRef.current = elapsedSecondsRef.current % 60;
+        }
+
+        if (!isOvertime) {
+          setTimeLeft((prev) => {
+            const newTime = prev - secondsPassed;
+            if (newTime <= 0) return 0;
+            return newTime;
+          });
+        } else {
+          setTimeLeft((prev) => prev + secondsPassed);
+        }
+      }
+    };
+
+    return () => {
+      timerWorkerRef.current?.terminate();
+    };
+  }, [addFocusMinutes, isOvertime]);
+
+  useEffect(() => {
+    if (isActive) {
+      timerWorkerRef.current?.postMessage({ type: 'START' });
+    } else {
+      timerWorkerRef.current?.postMessage({ type: 'PAUSE' });
+    }
+  }, [isActive]);
 
   const radius = 160;
   const stroke = 12;
@@ -275,42 +321,6 @@ export default function FocusMode({
       return () => window.clearTimeout(timer);
     }
   }, [distractionWarning, onClose]);
-
-  useEffect(() => {
-    let interval: number;
-    if (isActive) {
-      lastTickRef.current = Date.now();
-      interval = window.setInterval(() => {
-        const now = Date.now();
-        const delta = now - lastTickRef.current;
-        const secondsPassed = Math.floor(delta / 1000);
-        
-        if (secondsPassed >= 1) {
-          lastTickRef.current += secondsPassed * 1000;
-          
-          elapsedSecondsRef.current += secondsPassed;
-          if (elapsedSecondsRef.current >= 60) {
-            const minutesToAdd = Math.floor(elapsedSecondsRef.current / 60);
-            addFocusMinutes(minutesToAdd, isOvertime);
-            totalSessionMinutesRef.current += minutesToAdd;
-            elapsedSecondsRef.current = elapsedSecondsRef.current % 60;
-          }
-
-          if (!isOvertime) {
-            setTimeLeft((prev) => {
-              const newTime = prev - secondsPassed;
-              if (newTime <= 0) return 0;
-              return newTime;
-            });
-          } else {
-            // Count up for overtime
-            setTimeLeft((prev) => prev + secondsPassed);
-          }
-        }
-      }, 1000);
-    }
-    return () => clearInterval(interval);
-  }, [isActive, isOvertime, addFocusMinutes]);
 
   useEffect(() => {
     if (timeLeft === 0 && !isOvertime && isActive) {
@@ -1111,32 +1121,32 @@ export default function FocusMode({
                 
                 {/* Main breathing circle */}
                 <motion.div
-                  animate={{
+                  animate={isPageVisible ? {
                     scale: [1, 1.5, 1.5, 1],
-                  }}
-                  transition={{
+                  } : { scale: 1.25 }}
+                  transition={isPageVisible ? {
                     duration: 12,
                     repeat: Infinity,
                     times: [0, 0.33, 0.66, 1],
                     ease: "easeInOut",
-                  }}
+                  } : {}}
                   className="w-48 h-48 rounded-full bg-theme-accent/30 border-4 border-theme-accent shadow-[0_0_40px_rgba(var(--color-theme-accent-rgb),0.3)] flex items-center justify-center"
                 />
 
                 {/* Text guide */}
                 <div className="absolute inset-0 flex items-center justify-center">
                   <motion.span
-                    animate={{
+                    animate={isPageVisible ? {
                       opacity: [1, 0, 1, 0, 1],
-                    }}
-                    transition={{
+                    } : { opacity: 1 }}
+                    transition={isPageVisible ? {
                       duration: 12,
                       repeat: Infinity,
                       times: [0, 0.3, 0.33, 0.63, 0.66, 0.96, 1],
-                    }}
+                    } : {}}
                     className="text-theme-accent font-bold text-xl uppercase tracking-widest"
                   >
-                    <BreathingText />
+                    <BreathingText isPageVisible={isPageVisible} />
                   </motion.span>
                 </div>
               </div>

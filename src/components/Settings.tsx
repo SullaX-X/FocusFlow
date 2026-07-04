@@ -74,7 +74,7 @@ export default function Settings() {
     localStorage.setItem('focusmoon_gemini_key', geminiKey);
     localStorage.setItem('focusmoon_openai_key', openaiKey);
     localStorage.setItem('focusmoon_openai_url', openaiUrl || 'https://api.openai.com/v1');
-    localStorage.setItem('focusmoon_openai_model', openaiModel || 'gpt-4o-mini');
+    localStorage.setItem('focusmoon_openai_model', openaiModel || 'google/gemini-flash-1.5');
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
     
@@ -305,7 +305,7 @@ function doGet() {
                   value={openaiModel}
                   onChange={e => setOpenaiModel(e.target.value)}
                   className="w-full bg-theme-text/2 border border-theme-text/10 rounded-xl px-4 py-4 text-sm focus:outline-none focus:border-theme-accent transition-all"
-                  placeholder="google/gemini-2.0-flash-exp:free"
+                  placeholder="google/gemini-flash-1.5"
                 />
               </div>
             </motion.div>
@@ -340,7 +340,7 @@ function doGet() {
         </div>
         <p className="text-xs text-theme-muted leading-relaxed">
           {aiProvider === 'gemini' 
-            ? "Получите ключ в Google AI Studio. Модель gemini-2.5-flash работает быстрее всего." 
+            ? "Получите ключ в Google AI Studio. Модель gemini-1.5-flash работает быстрее всего." 
             : "Рекомендуется OpenRouter для доступа к бесплатным моделям (Gemini, Llama)."}
         </p>
         <a 

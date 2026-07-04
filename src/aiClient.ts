@@ -9,7 +9,7 @@ export async function generateContent(prompt: string, apiKey: string) {
     
     if (prompt.includes('Сделай краткое резюме') || prompt.includes('сделай краткий конспект')) {
       return { 
-        summary: "• Это тестовое демо-резюме от встроенного ИИ.\n• FocusFlow может автоматически анализировать статьи и видео.\n• Для получения реальных данных, добавьте свой API ключ в настройках." 
+        summary: "• Это тестовое демо-резюме от встроенного ИИ.\n• Focus Moon может автоматически анализировать статьи и видео.\n• Для получения реальных данных, добавьте свой API ключ в настройках." 
       };
     }
     
@@ -51,19 +51,26 @@ export async function generateContent(prompt: string, apiKey: string) {
 
   if (provider === 'openai') {
     const baseUrl = localStorage.getItem('focusmoon_openai_url') || 'https://api.openai.com/v1';
-    const model = localStorage.getItem('focusmoon_openai_model') || 'gpt-4o-mini';
+    const model = localStorage.getItem('focusmoon_openai_model') || 'google/gemini-flash-1.5';
     const openAiKey = localStorage.getItem('focusmoon_openai_key') || apiKey;
 
-    const response = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
+    // Clean up base URL and ensure it points to the right endpoint
+    let finalUrl = baseUrl.replace(/\/$/, '');
+    if (!finalUrl.endsWith('/chat/completions')) {
+      finalUrl += '/chat/completions';
+    }
+
+    const response = await fetch(finalUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${openAiKey}`
+        'Authorization': `Bearer ${openAiKey}`,
+        'HTTP-Referer': window.location.origin,
+        'X-Title': 'Focus Moon',
       },
       body: JSON.stringify({
         model: model,
-        messages: [{ role: "system", content: "You must always output valid JSON without any markdown formatting like ```json ... ```. Just raw JSON." }, { role: "user", content: prompt }],
-        response_format: { type: "json_object" }
+        messages: [{ role: "system", content: "You must always output valid JSON without any markdown formatting like ```json ... ```. Just raw JSON." }, { role: "user", content: prompt }]
       })
     });
 
@@ -71,28 +78,38 @@ export async function generateContent(prompt: string, apiKey: string) {
       const errorData = await response.json().catch(() => ({}));
       let msg = errorData.error?.message || `Error communicating with AI API (Status: ${response.status})`;
       if (msg.includes('Incorrect API key')) {
-        msg = 'Неверный API ключ OpenAI. Пожалуйста, проверьте его в настройках.';
+        msg = 'Неверный API ключ. Пожалуйста, проверьте его в настройках.';
       }
       throw new Error(msg);
     }
 
     const data = await response.json();
+    
+    if (!data.choices || data.choices.length === 0) {
+      if (data.error) {
+        throw new Error(data.error.message || 'API returned an error');
+      }
+      throw new Error('AI response is empty (no choices found)');
+    }
+
     let rawText = data.choices[0].message.content.trim();
-    if (rawText.startsWith('```json')) {
-       rawText = rawText.replace(/^```json\n/, '').replace(/\n```$/, '');
-    } else if (rawText.startsWith('```')) {
-       rawText = rawText.replace(/^```\n/, '').replace(/\n```$/, '');
+    
+    // Robust JSON extraction
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      rawText = jsonMatch[0];
     }
     
     try {
       return JSON.parse(rawText);
     } catch (e) {
-      throw new Error('Invalid JSON response from AI');
+      console.error('Failed to parse AI response:', rawText);
+      throw new Error('Не удалось обработать ответ от ИИ (ошибка формата)');
     }
   }
 
   // Fallback / Default Gemini API
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
   
   const response = await fetch(url, {
     method: 'POST',
@@ -119,12 +136,24 @@ export async function generateContent(prompt: string, apiKey: string) {
   }
 
   const data = await response.json();
-  const rawText = data.candidates[0].content.parts[0].text;
   
+  if (!data.candidates || data.candidates.length === 0) {
+    throw new Error('AI response is empty (no candidates found)');
+  }
+
+  let rawText = data.candidates[0].content.parts[0].text;
+  
+  // Robust JSON extraction for Gemini too
+  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    rawText = jsonMatch[0];
+  }
+
   try {
     return JSON.parse(rawText);
   } catch (e) {
-    throw new Error('Invalid JSON response from AI');
+    console.error('Failed to parse Gemini response:', rawText);
+    throw new Error('Не удалось обработать ответ от Gemini (ошибка формата)');
   }
 }
 

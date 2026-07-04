@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Plus, Trash2, Search, ChevronDown, ChevronRight, LayoutGrid, List as ListIcon } from 'lucide-react';
 import { Discipline, Task } from '../types';
@@ -7,6 +7,7 @@ import ConfirmModal from './ConfirmModal';
 import { generateContent } from '../aiClient';
 import { useTheme } from '../ThemeContext';
 import DisciplineCard from './DisciplineCard';
+import { useVirtualizer } from '@tanstack/react-virtual';
 
 function getDisciplineProgress(d: Discipline) {
   let completed = 0;
@@ -64,6 +65,15 @@ function ThemeAccordion({ theme, d, onUpdateTask, setSelectedTask, startFocus }:
   const completedTasks = theme.tasks.filter((t: any) => t.status === 'done').length;
   const isAllDone = theme.tasks.length > 0 && completedTasks === theme.tasks.length;
   const [isOpen, setIsOpen] = useState(!isAllDone);
+  
+  const parentRef = useRef<HTMLDivElement>(null);
+
+  const rowVirtualizer = useVirtualizer({
+    count: theme.tasks.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => 64, // Approximate height of a task item
+    overscan: 5,
+  });
 
   useEffect(() => {
     if (isAllDone) {
@@ -96,54 +106,83 @@ function ThemeAccordion({ theme, d, onUpdateTask, setSelectedTask, startFocus }:
             exit={{ height: 0, opacity: 0 }}
             className="overflow-hidden"
           >
-            <div className="p-3 pt-0 space-y-2 bg-theme-card/30">
-              {theme.tasks.map((task: any) => (
-                <div 
-                  key={task.id} 
-                  tabIndex={0}
-                  onClick={() => setSelectedTask({ disciplineId: d.id, themeId: theme.id, task })}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      setSelectedTask({ disciplineId: d.id, themeId: theme.id, task });
-                    } else if (e.key === ' ') {
-                      e.preventDefault();
-                      onUpdateTask(d.id, theme.id, task.id, { status: task.status === 'done' ? 'plan' : 'done' });
-                    } else if (e.key.toLowerCase() === 'f') {
-                      if (startFocus) startFocus(task);
-                    }
-                  }}
-                  className="task-item group flex items-center gap-3 bg-theme-bg p-3 rounded-xl border border-theme-border cursor-pointer hover:border-theme-accent focus:outline-none focus:ring-2 focus:ring-theme-accent focus:bg-theme-accent/10 transition-colors"
-                >
-                  <div className={`w-6 h-6 rounded-md flex items-center justify-center border transition-colors group-hover:bg-theme-accent/100 group-hover:border-theme-accent group-hover:text-white ${task.status === 'done' ? 'bg-theme-accent/100 border-theme-accent text-white' : 'border-theme-border bg-theme-card'}`}>
-                    {task.status === 'done' ? (
-                      <span className="material-symbols-outlined text-[14px]">check</span>
-                    ) : (
-                      <span className="material-symbols-outlined text-[16px] opacity-0 group-hover:opacity-100">play_arrow</span>
-                    )}
-                  </div>
-                  <div className="flex flex-col flex-1 min-w-0">
-                    <span title={task.title} className={`text-sm truncate ${task.status === 'done' ? 'text-slate-400 line-through' : 'text-theme-text'}`}>
-                      {task.title}
-                    </span>
-                    {task.subtasks && task.subtasks.length > 0 && (
-                      <div className="flex items-center gap-2 mt-1">
-                        <div className="h-1 flex-1 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                          <div 
-                            className="h-full bg-theme-accent transition-all duration-300"
-                            style={{ width: `${(task.subtasks.filter((s:any) => s.isCompleted).length / task.subtasks.length) * 100}%` }}
-                          />
+            <div 
+              ref={parentRef}
+              className="bg-theme-card/30 overflow-y-auto custom-scrollbar"
+              style={{ maxHeight: theme.tasks.length > 10 ? '400px' : 'auto' }}
+            >
+              <div
+                style={{
+                  height: `${rowVirtualizer.getTotalSize()}px`,
+                  width: '100%',
+                  position: 'relative',
+                }}
+              >
+                {rowVirtualizer.getVirtualItems().map((virtualItem) => {
+                  const task = theme.tasks[virtualItem.index];
+                  return (
+                    <div 
+                      key={task.id} 
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: `${virtualItem.size}px`,
+                        transform: `translateY(${virtualItem.start}px)`,
+                        padding: '4px 12px',
+                      }}
+                    >
+                      <div
+                        tabIndex={0}
+                        onClick={() => setSelectedTask({ disciplineId: d.id, themeId: theme.id, task })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            setSelectedTask({ disciplineId: d.id, themeId: theme.id, task });
+                          } else if (e.key === ' ') {
+                            e.preventDefault();
+                            onUpdateTask(d.id, theme.id, task.id, { status: task.status === 'done' ? 'plan' : 'done' });
+                          } else if (e.key.toLowerCase() === 'f') {
+                            if (startFocus) startFocus(task);
+                          }
+                        }}
+                        className="task-item group flex items-center gap-3 bg-theme-bg p-3 rounded-xl border border-theme-border cursor-pointer hover:border-theme-accent focus:outline-none focus:ring-2 focus:ring-theme-accent focus:bg-theme-accent/10 transition-colors h-full"
+                      >
+                        <div className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 border transition-colors group-hover:bg-theme-accent/100 group-hover:border-theme-accent group-hover:text-white ${task.status === 'done' ? 'bg-theme-accent/100 border-theme-accent text-white' : 'border-theme-border bg-theme-card'}`}>
+                          {task.status === 'done' ? (
+                            <span className="material-symbols-outlined text-[14px]">check</span>
+                          ) : (
+                            <span className="material-symbols-outlined text-[16px] opacity-0 group-hover:opacity-100">play_arrow</span>
+                          )}
                         </div>
-                        <span className="text-[10px] text-theme-muted font-medium w-6 shrink-0">
-                          {task.subtasks.filter((s:any) => s.isCompleted).length}/{task.subtasks.length}
-                        </span>
+                        <div className="flex flex-col flex-1 min-w-0">
+                          <span title={task.title} className={`text-sm truncate ${task.status === 'done' ? 'text-slate-400 line-through' : 'text-theme-text'}`}>
+                            {task.title}
+                          </span>
+                          {task.subtasks && task.subtasks.length > 0 && (
+                            <div className="flex items-center gap-2 mt-1">
+                              <div className="h-1 flex-1 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                                <div 
+                                  className="h-full bg-theme-accent transition-all duration-300"
+                                  style={{ width: `${(task.subtasks.filter((s:any) => s.isCompleted).length / task.subtasks.length) * 100}%` }}
+                                />
+                              </div>
+                              <span className="text-[10px] text-theme-muted font-medium w-6 shrink-0">
+                                {task.subtasks.filter((s:any) => s.isCompleted).length}/{task.subtasks.length}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {task.contentUrl && <span className="material-symbols-outlined text-slate-400 text-sm">link</span>}
+                          {task.energy === 'high' && <span className="text-[10px] bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400 px-2 py-0.5 rounded">🧠 High</span>}
+                          {task.energy === 'low' && <span className="text-[10px] bg-theme-success/10 text-theme-success dark:bg-theme-success/20 px-2 py-0.5 rounded">🔋 Low</span>}
+                        </div>
                       </div>
-                    )}
-                  </div>
-                  {task.contentUrl && <span className="material-symbols-outlined text-slate-400 text-sm">link</span>}
-                  {task.energy === 'high' && <span className="text-[10px] bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400 px-2 py-0.5 rounded">🧠 High</span>}
-                  {task.energy === 'low' && <span className="text-[10px] bg-theme-success/10 text-theme-success dark:bg-theme-success/20 px-2 py-0.5 rounded">🔋 Low</span>}
-                </div>
-              ))}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </motion.div>
         )}
@@ -401,7 +440,11 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
       const provider = localStorage.getItem('focusmoon_ai_provider') || 'gemini';
       const apiKey = provider === 'openai' ? localStorage.getItem('focusmoon_openai_key') : localStorage.getItem('focusmoon_gemini_key');
       
-      const prompt = `Сделай краткое резюме (до 5 предложений) для следующей ссылки или текста. Отвечай строго в формате JSON, без маркдауна и блоков с кодом: {"summary": "текст"}. Контент: ${url}`;
+      const prompt = `Ты — эксперт по глубокому обучению. Сделай структурированный и качественный конспект для следующего контента (текст или ссылка). 
+Если это ссылка на видео или статью, и ты не можешь её открыть, проанализируй тему по URL или названию. 
+Выдели главное, ключевые инсайты и практические советы. 
+Отвечай СТРОГО в формате JSON без маркдауна: {"summary": "текст конспекта"}. 
+Контент: ${url}`;
       
       const data = await generateContent(prompt, apiKey);
       if (data && data.summary) {
@@ -553,6 +596,11 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
                 placeholder="Вставьте ссылку на статью или YouTube..."
                 className="w-full bg-theme-bg border border-theme-border rounded-xl px-4 py-3 text-theme-text outline-none focus:border-theme-accent transition-colors text-sm"
               />
+              
+              <p className="text-[10px] text-theme-muted px-1 italic">
+                Совет: Для YouTube ссылок добавьте название видео рядом для лучшего результата.
+              </p>
+              
               <button 
                 onClick={handleSummarize}
                 disabled={!url || isSummarizing}

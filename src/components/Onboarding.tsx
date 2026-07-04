@@ -30,7 +30,7 @@ export default function Onboarding({ onComplete }: { onComplete: (discipline?: D
       if (aiProvider === 'openai' && openaiKey.trim()) {
         localStorage.setItem('focusmoon_openai_key', openaiKey.trim());
         localStorage.setItem('focusmoon_openai_url', openaiUrl.trim() || 'https://api.openai.com/v1');
-        localStorage.setItem('focusmoon_openai_model', openaiModel.trim() || 'gpt-4o-mini');
+        localStorage.setItem('focusmoon_openai_model', openaiModel.trim() || 'google/gemini-flash-1.5');
       }
     }
     setSlide(slide + 1);
@@ -158,7 +158,7 @@ export default function Onboarding({ onComplete }: { onComplete: (discipline?: D
                   {[
                     { icon: 'auto_awesome', title: 'Атмосферное погружение', desc: 'Ambient-микшер и живое «Жидкое стекло»' },
                     { icon: 'temp_preferences_custom', title: 'Созвездия прогресса', desc: 'Задачи становятся звездами на карте' },
-                    { icon: 'psychology', title: 'Интеллект Gemini', desc: 'Умное планирование под твою энергию' }
+                    { icon: 'psychology', title: 'Интеллект Gemini 1.5', desc: 'Ультрабыстрое планирование (Flash)' }
                   ].map((feat, i) => (
                     <div key={i} className="flex items-center gap-5 p-5 rounded-3xl bg-white/5 border border-white/10 text-left backdrop-blur-xl group hover:bg-white/10 transition-colors">
                       <div className="w-12 h-12 rounded-2xl bg-theme-accent/10 flex items-center justify-center shrink-0 border border-theme-accent/20">
@@ -318,7 +318,7 @@ export default function Onboarding({ onComplete }: { onComplete: (discipline?: D
                           type="text" 
                           value={openaiModel}
                           onChange={e => setOpenaiModel(e.target.value)}
-                          placeholder="Модель (gpt-4o-mini)"
+                          placeholder="Модель (google/gemini-flash-1.5)"
                           className="w-full bg-white/5 border-2 border-white/10 text-white rounded-xl px-6 py-3.5 outline-none focus:border-theme-accent/50 transition-all text-xs placeholder:text-white/20"
                         />
                       </motion.div>

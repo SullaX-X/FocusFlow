@@ -55,36 +55,18 @@ export default function Inbox({ isOpen, onClose }: { isOpen: boolean; onClose: (
     e.preventDefault();
     if (!text.trim()) return;
 
-    // Parse NLP syntax: @date #energy !category
-    let cleanText = text;
-    const metadata: InboxItem['metadata'] = {};
-
-    const dateMatch = text.match(/@(\S+)/);
-    if (dateMatch) {
-      metadata.date = dateMatch[1].replace(/_/g, ' ');
-      cleanText = cleanText.replace(dateMatch[0], '');
-    }
-
-    const energyMatch = text.match(/#(\S+)/);
-    if (energyMatch) {
-      metadata.energy = energyMatch[1].replace(/_/g, ' ');
-      cleanText = cleanText.replace(energyMatch[0], '');
-    }
-
-    const categoryMatch = text.match(/!(\S+)/);
-    if (categoryMatch) {
-      metadata.category = categoryMatch[1].replace(/_/g, ' ');
-      cleanText = cleanText.replace(categoryMatch[0], '');
-    }
-
-    const newItem: InboxItem = {
-      id: crypto.randomUUID(),
-      text: cleanText.trim() || text.trim(), // fallback if empty after strip
-      createdAt: new Date().toISOString(),
-      metadata
+    const nlpWorker = new Worker(new URL('../workers/nlpWorker.ts', import.meta.url), { type: 'module' });
+    
+    nlpWorker.onmessage = (e) => {
+      const { type, payload } = e.data;
+      if (type === 'PARSE_COMPLETE') {
+        setItems([payload, ...items]);
+        setText('');
+        nlpWorker.terminate();
+      }
     };
-    setItems([newItem, ...items]);
-    setText('');
+
+    nlpWorker.postMessage({ type: 'PARSE_NLP', payload: { text } });
   };
 
   const handleDelete = (id: string) => {
