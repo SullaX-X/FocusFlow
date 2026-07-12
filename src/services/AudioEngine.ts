@@ -104,8 +104,14 @@ export class AudioEngine {
     if (options?.type === 'file' && options?.url) {
       // Use URL constructor to resolve path relative to base
       // This is the most robust way to handle subpaths like GitHub Pages
-      const baseUrl = new URL(import.meta.env.BASE_URL || '/', window.location.origin).href;
-      const url = new URL(options.url, baseUrl).href;
+      let finalUrl = options.url;
+      if (finalUrl.startsWith('/')) {
+        // If it starts with /, we assume it's relative to origin, but in Vite we often want it relative to BASE_URL
+        const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+        finalUrl = base + finalUrl;
+      }
+      
+      const url = new URL(finalUrl, window.location.origin).href;
       
       if (!this.ctx) return;
       

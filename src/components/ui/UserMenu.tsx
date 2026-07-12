@@ -1,14 +1,23 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useTheme } from '../../services/ThemeContext';
 import { AccessManager } from '../../services/AccessManager';
+import { auth } from '../../services/firebase';
+import { onAuthStateChanged, User, signOut, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 
 export default function UserMenu({ className = "relative z-[60]", stats }: { className?: string, stats?: any }) {
   const [isOpen, setIsOpen] = useState(false);
   const [showThemes, setShowThemes] = useState(false);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const { theme, setTheme, themes, setPreviewTheme } = useTheme();
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const userName = stats?.userName || 'Гость';
+  const userName = currentUser?.displayName || stats?.userName || 'Гость';
+
+  useEffect(() => {
+    return onAuthStateChanged(auth, (user) => {
+      setCurrentUser(user);
+    });
+  }, []);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -49,13 +58,36 @@ export default function UserMenu({ className = "relative z-[60]", stats }: { cla
     }
   };
 
+  const handleLogin = async () => {
+    const provider = new GoogleAuthProvider();
+    try {
+      await signInWithPopup(auth, provider);
+      setIsOpen(false);
+    } catch (error) {
+      console.error('Login failed:', error);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      setIsOpen(false);
+    } catch (error) {
+      console.error('Logout failed:', error);
+    }
+  };
+
   return (
     <div className={className} ref={menuRef}>
       <button 
         onClick={() => { setIsOpen(!isOpen); setShowThemes(false); }}
-        className="w-10 h-10 rounded-full glass-panel flex items-center justify-center text-theme-text shadow-sm hover:ring-2 ring-theme-accent transition-all"
+        className={`w-10 h-10 rounded-full glass-panel flex items-center justify-center text-theme-text shadow-sm hover:ring-2 ring-theme-accent transition-all ${currentUser ? 'border border-theme-accent/30' : ''}`}
       >
-        <span className="material-symbols-outlined">person</span>
+        {currentUser?.photoURL ? (
+          <img src={currentUser.photoURL} alt="User" className="w-full h-full rounded-full" />
+        ) : (
+          <span className="material-symbols-outlined">person</span>
+        )}
       </button>
 
       {isOpen && (
@@ -63,8 +95,8 @@ export default function UserMenu({ className = "relative z-[60]", stats }: { cla
           <div className="p-4 border-b border-theme-border">
             <div className="flex items-center justify-between">
               <div>
-                <p className="font-semibold text-theme-text">{userName}</p>
-                <p className="text-xs text-theme-muted">В сети ☁️</p>
+                <p className="font-semibold text-theme-text truncate max-w-[140px]">{userName}</p>
+                <p className="text-xs text-theme-muted">{currentUser ? 'Cloud Sync active' : 'Local Mode ☁️'}</p>
               </div>
               <button 
                 onClick={() => {
@@ -80,6 +112,24 @@ export default function UserMenu({ className = "relative z-[60]", stats }: { cla
           </div>
 
           <div className="p-2 space-y-1">
+            {!currentUser ? (
+              <button 
+                onClick={handleLogin}
+                className="w-full text-left px-2 py-2 rounded-xl text-sm flex items-center gap-3 text-theme-accent hover:bg-theme-accent/10 transition-colors font-bold"
+              >
+                <span className="material-symbols-outlined text-[18px]">login</span>
+                Войти (Sync Cloud)
+              </button>
+            ) : (
+              <button 
+                onClick={handleLogout}
+                className="w-full text-left px-2 py-2 rounded-xl text-sm flex items-center gap-3 text-red-500 hover:bg-red-500/10 transition-colors"
+              >
+                <span className="material-symbols-outlined text-[18px]">logout</span>
+                Выйти
+              </button>
+            )}
+            
             <button 
               onClick={() => {
                 window.dispatchEvent(new CustomEvent('set_tab', { detail: 'profile' }));

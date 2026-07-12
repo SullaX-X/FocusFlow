@@ -34,6 +34,7 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
   
   // Data State
   const [webhookUrl, setWebhookUrl] = useState('');
+  const [syncStrategy, setSyncStrategy] = useState({ firebase: true, sheets: true });
   const [aiProvider, setAiProvider] = useState<'gemini' | 'openai'>('gemini');
   const [geminiKey, setGeminiKey] = useState('');
   const [openaiKey, setOpenaiKey] = useState('');
@@ -65,6 +66,9 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
   useEffect(() => {
     const storedWebhook = localStorage.getItem('focusmoon_webhook_url');
     if (storedWebhook) setWebhookUrl(storedWebhook);
+
+    const storedStrategy = localStorage.getItem('focusmoon_sync_strategy');
+    if (storedStrategy) setSyncStrategy(JSON.parse(storedStrategy));
     
     const storedProvider = localStorage.getItem('focusmoon_ai_provider') as 'gemini' | 'openai';
     if (storedProvider) setAiProvider(storedProvider);
@@ -84,6 +88,7 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
 
   const handleSave = async () => {
     localStorage.setItem('focusmoon_webhook_url', webhookUrl);
+    localStorage.setItem('focusmoon_sync_strategy', JSON.stringify(syncStrategy));
     localStorage.setItem('focusmoon_ai_provider', aiProvider);
     localStorage.setItem('focusmoon_gemini_key', geminiKey);
     localStorage.setItem('focusmoon_openai_key', openaiKey);
@@ -630,12 +635,45 @@ function doGet() {
     <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
       <section>
         <div className="flex items-center gap-3 mb-6">
-          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Облачная синхронизация</h3>
+          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Выбор хранения данных</h3>
+          <Tooltip text="Выберите, куда дублировать ваши локальные данные для синхронизации между устройствами." />
+        </div>
+        <div className="space-y-3">
+          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-bold">Cloud Sync (Firebase)</p>
+                <p className="text-[11px] text-theme-muted">Синхронизация через ваш Google аккаунт (требуется вход в профиле)</p>
+              </div>
+              <Toggle 
+                active={syncStrategy.firebase} 
+                onChange={(val) => setSyncStrategy(prev => ({ ...prev, firebase: val }))} 
+              />
+            </div>
+          </div>
+
+          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-bold">Excel/Sheets Sync</p>
+                <p className="text-[11px] text-theme-muted">Синхронизация через Google Sheets Webhook</p>
+              </div>
+              <Toggle 
+                active={syncStrategy.sheets} 
+                onChange={(val) => setSyncStrategy(prev => ({ ...prev, sheets: val }))} 
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div className="flex items-center gap-3 mb-6">
+          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Google Sheets Webhook</h3>
         </div>
         
         <div className="space-y-5">
           <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
-            <label className="text-[10px] font-black uppercase tracking-widest text-theme-muted mb-2 block px-1">Google Sheets Webhook</label>
             <input 
               type="url" 
               value={webhookUrl}
