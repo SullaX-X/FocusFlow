@@ -56,7 +56,7 @@ export default function TaskSidebar({ isOpen, onClose, onSave, disciplines }: an
           >
             <div className="flex items-center justify-between p-6 border-b border-theme-border">
               <h2 className="text-xl font-bold text-theme-text">Новая задача</h2>
-              <button onClick={onClose} className="p-2 text-slate-400 hover:bg-theme-border-border rounded-full transition-colors">
+              <button onClick={onClose} className="p-2 text-theme-muted hover:bg-theme-border/50 rounded-full transition-colors">
                 <span className="material-symbols-outlined text-xl">close</span>
               </button>
             </div>
@@ -94,7 +94,7 @@ export default function TaskSidebar({ isOpen, onClose, onSave, disciplines }: an
                     type="button"
                     onClick={() => setEnergy('high')}
                     className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border transition-colors ${
-                      energy === 'high' ? 'bg-orange-50 border-orange-200 text-orange-700 dark:bg-orange-500/20 dark:border-orange-500/50 dark:text-orange-400' : 'bg-slate-50 border-slate-200 text-slate-500 dark:bg-theme-bg dark:border-theme-border hover:bg-theme-border-border'
+                      energy === 'high' ? 'bg-orange-500/10 border-orange-500/30 text-orange-500' : 'bg-theme-bg border-theme-border text-theme-muted hover:bg-theme-border/10'
                     }`}
                   >
                     🧠 Высокая
@@ -103,13 +103,13 @@ export default function TaskSidebar({ isOpen, onClose, onSave, disciplines }: an
                     type="button"
                     onClick={() => setEnergy('low')}
                     className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border transition-colors ${
-                      energy === 'low' ? 'bg-theme-success/10 border-theme-success/30 text-theme-success dark:bg-theme-success/20 dark:border-theme-success/50' : 'bg-slate-50 border-slate-200 text-slate-500 dark:bg-theme-bg dark:border-theme-border hover:bg-theme-border-border'
+                      energy === 'low' ? 'bg-theme-success/10 border-theme-success/30 text-theme-success' : 'bg-theme-bg border-theme-border text-theme-muted hover:bg-theme-border/10'
                     }`}
                   >
                     🔋 Низкая
                   </button>
                 </div>
-                <p className="text-xs text-slate-500 mt-2">Поможет AI советовать задачи в зависимости от вашей усталости.</p>
+                <p className="text-xs text-theme-muted mt-2">Поможет AI советовать задачи в зависимости от вашей усталости.</p>
               </div>
 
               <div>
@@ -147,7 +147,7 @@ export default function TaskSidebar({ isOpen, onClose, onSave, disciplines }: an
                 type="button"
                 onClick={handleSave}
                 disabled={!title || !selectedDiscipline}
-                className="flex-1 py-3 px-4 rounded-xl bg-theme-accent hover:bg-theme-accent/90 text-white font-medium transition-colors disabled:opacity-50 flex justify-center items-center gap-2"
+                className="flex-1 py-3 px-4 rounded-xl bg-theme-accent hover:bg-theme-accent/90 text-text-on-accent font-medium transition-colors disabled:opacity-50 flex justify-center items-center gap-2"
               >
                 Сохранить
               </button>

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
+import { useTheme } from '../services/ThemeContext';
 
 interface Heart {
   x: number;
@@ -17,6 +18,7 @@ export default function HeartsBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hearts = useRef<Heart[]>([]);
   const animationRef = useRef<number>(null);
+  const { theme, powerSaving, showBackgroundEffects } = useTheme();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -24,6 +26,9 @@ export default function HeartsBackground() {
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    const isLight = theme === 'iman_love_light';
+    const heartColor = isLight ? '219, 39, 119' : '236, 72, 153';
 
     const handleResize = () => {
       canvas.width = window.innerWidth;
@@ -38,15 +43,18 @@ export default function HeartsBackground() {
       y: -20 - Math.random() * 100,
       size: 5 + Math.random() * 15,
       speed: 0.5 + Math.random() * 1.5,
-      opacity: 0.1 + Math.random() * 0.3,
+      opacity: isLight ? (0.05 + Math.random() * 0.1) : (0.1 + Math.random() * 0.3),
       rotation: Math.random() * 360,
       rotationSpeed: (Math.random() - 0.5) * 2,
       oscillation: Math.random() * 100,
       oscillationSpeed: 0.01 + Math.random() * 0.02,
     });
 
-    // Initialize hearts
-    hearts.current = Array.from({ length: 40 }, createHeart);
+    hearts.current = Array.from({ length: powerSaving ? 20 : 40 }, createHeart);
+
+    let lastTime = 0;
+    const fps = powerSaving ? 30 : 60;
+    const interval = 1000 / fps;
 
     const drawHeart = (ctx: CanvasRenderingContext2D, x: number, y: number, size: number, opacity: number, rotation: number) => {
       ctx.save();
@@ -54,19 +62,25 @@ export default function HeartsBackground() {
       ctx.rotate((rotation * Math.PI) / 180);
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      
       const width = size;
       const height = size;
-
       ctx.bezierCurveTo(-width / 2, -height / 2, -width, height / 3, 0, height);
       ctx.bezierCurveTo(width, height / 3, width / 2, -height / 2, 0, 0);
-
-      ctx.fillStyle = `rgba(236, 72, 153, ${opacity})`;
+      ctx.fillStyle = `rgba(${heartColor}, ${opacity})`;
       ctx.fill();
       ctx.restore();
     };
 
-    const animate = () => {
+    const animate = (time: number) => {
+      if (!showBackgroundEffects) return;
+      
+      const delta = time - lastTime;
+      if (delta < interval) {
+        animationRef.current = requestAnimationFrame(animate);
+        return;
+      }
+      lastTime = time - (delta % interval);
+
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       hearts.current.forEach((heart, index) => {
@@ -86,13 +100,13 @@ export default function HeartsBackground() {
       animationRef.current = requestAnimationFrame(animate);
     };
 
-    animate();
+    animationRef.current = requestAnimationFrame(animate);
 
     return () => {
       window.removeEventListener('resize', handleResize);
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
     };
-  }, []);
+  }, [theme, powerSaving, showBackgroundEffects]);
 
   return (
     <motion.canvas

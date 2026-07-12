@@ -4,30 +4,32 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import Sidebar from './components/Sidebar';
-import Dashboard from './components/Dashboard';
-import Disciplines from './components/Disciplines';
-import Statistics from './components/Statistics';
-import Settings from './components/Settings';
-import Profile from './components/Profile';
-import Inbox from './components/Inbox';
-import CommandPalette from './components/CommandPalette';
-import FocusMode from './components/FocusMode';
+import Sidebar from './components/ui/Sidebar';
+import Dashboard from './components/features/Dashboard';
+import Disciplines from './components/features/Disciplines';
+import Statistics from './components/features/Statistics';
+import Settings from './components/features/Settings';
+import Profile from './components/features/Profile';
+import Inbox from './components/features/Inbox';
+import AchievementAwardModal from './components/features/AchievementAwardModal';
+import { useAchievements } from './hooks/useAchievements';
+import CommandPalette from './components/ui/CommandPalette';
+import FocusMode from './components/features/FocusMode';
 import TaskSidebar from './components/TaskSidebar';
-import Onboarding from './components/Onboarding';
-import UserMenu from './components/UserMenu';
+import Onboarding from './components/features/Onboarding';
+import UserMenu from './components/ui/UserMenu';
 import ChangelogModal from './components/ChangelogModal';
-import Header from './components/Header';
+import Header from './components/ui/Header';
 import HeartsBackground from './components/HeartsBackground';
 import StarsBackground from './components/StarsBackground';
 import { useBrowserEngagement } from './hooks/useBrowserEngagement';
 import { motion, AnimatePresence } from 'motion/react';
-import { Discipline, Tab, Task } from './types';
+import { Discipline, Tab, Task, formatDate } from './types';
 import { LayoutDashboard, CheckSquare, BarChart2, Settings as SettingsIcon, Moon, Star, Sparkles, User, Heart } from 'lucide-react';
-import confetti from 'canvas-confetti';
-import { syncToSheets, pullFromSheets } from './sheets';
-import { useTheme } from './ThemeContext';
-import { useGlobalAudio } from './AudioContext';
+import confetti from './utils/confetti';
+import { syncToSheets, pullFromSheets } from './services/sheets';
+import { useTheme } from './services/ThemeContext';
+import { useGlobalAudio } from './services/AudioContext';
 
 const APP_VERSION = '2.3';
 
@@ -55,10 +57,42 @@ export default function App() {
   const [stats, setStats] = useState({ weeklyGoal: 10, dailyMinutes: {}, disciplineMinutes: {} });
   const [disciplines, setDisciplines] = useState<Discipline[]>([]);
   const [isStorageLoaded, setIsStorageLoaded] = useState(false);
-  const { theme, setTheme, actualTheme, showBackgroundEffects } = useTheme();
+
+
+  const { theme, setTheme, themes, actualTheme, showBackgroundEffects, tabTimer, previewTheme, setPreviewTheme } = useTheme();
+  const { newlyUnlocked, setNewlyUnlocked } = useAchievements(stats);
+
+  useEffect(() => {
+    if (!showBackgroundEffects) {
+      document.body.classList.add('no-bg-effects');
+    } else {
+      document.body.classList.remove('no-bg-effects');
+    }
+  }, [showBackgroundEffects]);
 
   const { activeSounds, stopAll } = useGlobalAudio();
   const isAudioPlaying = Object.values(activeSounds).some((s: any) => s.isPlaying);
+
+  // Tab Timer Logic
+  useEffect(() => {
+    if (!tabTimer) {
+      document.title = 'Focus Moon';
+      return;
+    }
+
+    let intervalId: any;
+    if (focusTask) {
+       // FocusMode handles its own internal timer but we can sync here or just show generic "Focusing..."
+       document.title = 'Focusing... | Focus Moon';
+    } else {
+       intervalId = setInterval(() => {
+         const now = new Date();
+         document.title = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')} | Focus Moon`;
+       }, 1000);
+    }
+
+    return () => clearInterval(intervalId);
+  }, [tabTimer, focusTask]);
 
   useBrowserEngagement({
     isActive: false,
@@ -125,7 +159,7 @@ export default function App() {
 
   const addFocusMinutes = (minutes: number, disciplineId: string | 'free', isOvertime: boolean = false) => {
     setStats((prev: any) => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = formatDate(new Date());
       const dustGained = isOvertime ? minutes * 2 : minutes; // Double dust for overtime!
       return {
         ...prev,
@@ -208,11 +242,14 @@ export default function App() {
               setStats(mergedStats);
               previousDisciplines.current = mergedDisciplines;
               
-              localStorage.setItem('focusmoon_inbox', JSON.stringify(mergedInbox));
+              localStorage.setItem('focusmoon_inbox', typeof mergedInbox === 'string' ? mergedInbox : JSON.stringify(mergedInbox));
               window.dispatchEvent(new Event('focusmoon_inbox_updated'));
               syncWorker.terminate();
             }
           };
+
+          const rawInbox = localStorage.getItem('focusmoon_inbox');
+          const payloadLocalInbox = rawInbox ? (rawInbox.startsWith('ENC:') ? rawInbox : JSON.parse(rawInbox)) : [];
 
           syncWorker.postMessage({ 
             type: 'MERGE_DATA', 
@@ -220,7 +257,7 @@ export default function App() {
               remoteData, 
               localDisciplines: disciplines, 
               localStats: stats,
-              localInbox: JSON.parse(localStorage.getItem('focusmoon_inbox') || '[]')
+              localInbox: payloadLocalInbox
             } 
           });
         }
@@ -280,8 +317,18 @@ export default function App() {
         try {
           const webhookUrl = localStorage.getItem('focusmoon_webhook_url');
           if (webhookUrl) {
-            const inboxData = JSON.parse(localStorage.getItem('focusmoon_inbox') || '[]');
-            const fullData = { disciplines, stats, inbox: inboxData };
+            
+            let inboxData: any = [];
+            const rawInbox = localStorage.getItem('focusmoon_inbox');
+            if (rawInbox) {
+              if (rawInbox.startsWith('ENC:')) {
+                inboxData = rawInbox; // Send as string to Sheets
+              } else {
+                try { inboxData = JSON.parse(rawInbox); } catch(e) {}
+              }
+            }
+
+            const fullData = { disciplines, stats, inbox: inboxData, premium_status: localStorage.getItem('focusmoon_premium') === 'true' };
             
             await syncToSheets(fullData, webhookUrl);
             setSyncStatus('success');
@@ -294,9 +341,7 @@ export default function App() {
         } catch (e) {
           console.warn('Failed to sync to sheets (likely CORS issue):', e);
           setSyncStatus('error');
-          // Rollback
-          isRollingBack.current = true;
-          setDisciplines(previousDisciplines.current);
+          // We don't rollback anymore because it's queued offline
           setTimeout(() => setSyncStatus('idle'), 4000);
         }
       }
@@ -311,9 +356,10 @@ export default function App() {
   }, [disciplines, stats]);
 
   const cycleTheme = () => {
-    const themes: ('light' | 'dark' | 'nordic' | 'latte' | 'oled' | 'liquid-glass' | 'iman_love' | 'dimoon' | 'dimoon-blue' | 'system')[] = ['light', 'dark', 'nordic', 'latte', 'oled', 'liquid-glass', 'iman_love', 'dimoon', 'dimoon-blue', 'system'];
-    const nextTheme = themes[(themes.indexOf(theme) + 1) % themes.length];
-    setTheme(nextTheme);
+    const availableThemes = themes.map(t => t.id);
+    const currentIndex = availableThemes.indexOf(theme);
+    const nextTheme = availableThemes[(currentIndex + 1) % availableThemes.length];
+    setTheme(nextTheme as any);
   };
 
   useEffect(() => {
@@ -400,7 +446,7 @@ export default function App() {
           let streak = 0;
           let dDate = new Date();
           while (true) {
-            const dateStr = dDate.toISOString().split('T')[0];
+            const dateStr = formatDate(dDate);
             if (newHistory[dateStr]) {
               streak++;
               dDate.setDate(dDate.getDate() - 1);
@@ -524,12 +570,12 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.2, ease: "easeInOut" }}
-              className="absolute inset-0 overflow-y-auto custom-scrollbar pb-32 xl:pb-8 px-4 md:px-8"
+              className="absolute inset-0 overflow-y-auto custom-scrollbar pb-32 2xl:pb-8 px-4 md:px-8"
             >
               {activeTab === 'dashboard' && <Dashboard disciplines={disciplines} toggleDay={toggleDay} startFocus={startFocus} stats={stats} updateWeeklyGoal={updateWeeklyGoal} updateDailyGoal={updateDailyGoal} claimBonusDust={claimBonusDust} addDiscipline={addDiscipline} />}
               {activeTab === 'disciplines' && <Disciplines disciplines={disciplines} toggleDay={toggleDay} addDiscipline={addDiscipline} deleteDiscipline={deleteDiscipline} editDiscipline={editDiscipline} updateTask={updateTask} startFocus={startFocus} />}
               {activeTab === 'statistics' && <Statistics disciplines={disciplines} stats={stats} />}
-              {activeTab === 'settings' && <Settings />}
+              {activeTab === 'settings' && <Settings stats={stats} updateStats={(newStats: any) => setStats((prev: any) => ({ ...prev, ...newStats }))} />}
               {activeTab === 'profile' && <Profile stats={stats} updateStats={(newStats: any) => setStats((prev: any) => ({ ...prev, ...newStats }))} />}
             </motion.div>
           </AnimatePresence>
@@ -537,12 +583,44 @@ export default function App() {
       </main>
       
       <Inbox isOpen={isInboxOpen} onClose={() => setIsInboxOpen(false)} />
-      <CommandPalette isOpen={isCommandOpen} onClose={() => setIsCommandOpen(false)} disciplines={disciplines} onQuickFocus={() => handleStartFocus('free')} initialMode={commandPaletteMode} />
+      <AnimatePresence>
+        {newlyUnlocked && (
+          <AchievementAwardModal achievement={newlyUnlocked} onClose={() => {
+          setStats((prev: any) => ({
+            ...prev,
+            unlockedAchievements: [...(prev.unlockedAchievements || []), newlyUnlocked.id]
+          }));
+          setNewlyUnlocked(null);
+        }} />
+        )}
+      </AnimatePresence>
+
+      <CommandPalette isOpen={isCommandOpen} onClose={() => setIsCommandOpen(false)} disciplines={disciplines} onQuickFocus={() => handleStartFocus('free')} initialMode={commandPaletteMode} stats={stats} />
       <TaskSidebar isOpen={isTaskSidebarOpen} onClose={() => setIsTaskSidebarOpen(false)} disciplines={disciplines} onSave={handleSaveTask} />
       
+      {previewTheme && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] bg-theme-card border border-theme-accent shadow-xl rounded-full px-4 py-2 flex items-center gap-4 animate-in slide-in-from-top-4">
+           <span className="text-xs font-bold text-theme-text uppercase tracking-widest hidden sm:inline">Режим предпросмотра</span>
+           <div className="flex gap-2">
+             <button onClick={() => setPreviewTheme(null)} className="px-3 py-1.5 rounded-lg bg-theme-bg border border-theme-border text-theme-muted text-[10px] font-black uppercase hover:text-theme-text transition-colors">Отменить</button>
+             {(() => {
+               const themeObj = themes.find(t => t.id === previewTheme);
+               const s = stats as any;
+               const isUnlocked = themeObj?.dustRequired ? (s?.isPremium || (s?.unlockedThemes || []).includes(previewTheme)) : true;
+               if (isUnlocked) {
+                 return (
+                   <button onClick={() => { setTheme(previewTheme); setPreviewTheme(null); }} className="px-3 py-1.5 rounded-lg bg-theme-accent text-text-on-accent text-[10px] font-black uppercase shadow-lg active:scale-95">Применить</button>
+                 );
+               }
+               return null;
+             })()}
+           </div>
+        </div>
+      )}
+
       {/* Global Audio Controller (shows when audio is playing and FocusMode is not open or minimized) */}
       {isAudioPlaying && (!focusTask || (focusTask && true /* we will handle hiding it inside FocusMode if needed, or just let it show */)) && (
-        <div className="fixed bottom-24 xl:bottom-8 right-4 xl:right-8 z-40 bg-theme-card/90 backdrop-blur-md border border-theme-border shadow-lg rounded-2xl p-3 flex items-center gap-3 animate-in fade-in slide-in-from-bottom-4">
+        <div className="fixed bottom-24 2xl:bottom-8 right-4 2xl:right-8 z-40 bg-theme-card/90 backdrop-blur-md border border-theme-border shadow-lg rounded-2xl p-3 flex items-center gap-3 animate-in fade-in slide-in-from-bottom-4">
           <div className="w-8 h-8 rounded-full bg-theme-accent/20 flex items-center justify-center">
             <div className="w-3 h-3 bg-theme-accent rounded-full animate-pulse"></div>
           </div>
@@ -557,7 +635,7 @@ export default function App() {
         </div>
       )}
 
-      {focusTask && <FocusMode 
+      {focusTask && <FocusMode stats={stats} updateStats={(newStats: any) => setStats((prev: any) => ({ ...prev, ...newStats }))}
         task={focusTask === 'free' ? null : focusTask} 
         onClose={() => setFocusTask(null)} 
         focusTrigger={focusTrigger}
@@ -592,13 +670,14 @@ export default function App() {
         {showBackgroundEffects && (
           <>
             {actualTheme === 'iman_love' && <HeartsBackground />}
+            {actualTheme === 'iman_love_light' && <HeartsBackground />}
             {(actualTheme === 'dimoon' || actualTheme === 'dimoon-blue') && <StarsBackground />}
           </>
         )}
       </AnimatePresence>
 
       {/* Mobile Nav */}
-      <nav className="xl:hidden fixed bottom-0 w-full bg-theme-sidebar/90 backdrop-blur-md border-t border-theme-sidebar-border flex justify-around items-center p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-50">
+      <nav className="2xl:hidden fixed bottom-0 w-full bg-theme-sidebar/90 backdrop-blur-md border-t border-theme-sidebar-border flex justify-around items-center p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-50">
         <MobileNavItem icon={LayoutDashboard} label="Главная" active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} actualTheme={actualTheme} index={0} />
         <MobileNavItem icon={CheckSquare} label="Дисциплины" active={activeTab === 'disciplines'} onClick={() => setActiveTab('disciplines')} actualTheme={actualTheme} index={1} />
         <MobileNavItem icon={User} label="Профиль" active={activeTab === 'profile'} onClick={() => setActiveTab('profile')} actualTheme={actualTheme} index={2} />

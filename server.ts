@@ -34,7 +34,7 @@ async function startServer() {
         for (let i = 0; i < retries; i++) {
           try {
             return await ai.models.generateContent({
-              model: "gemini-1.5-flash",
+              model: "gemini-1.5-flash-latest",
               contents: prompt,
               config: {
                 responseMimeType: "application/json",
@@ -101,7 +101,7 @@ async function startServer() {
         for (let i = 0; i < retries; i++) {
           try {
             return await ai.models.generateContent({
-              model: "gemini-1.5-flash",
+              model: "gemini-1.5-flash-latest",
               contents: prompt,
             });
           } catch (e: any) {
@@ -143,7 +143,7 @@ async function startServer() {
 ${summary}`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-1.5-flash",
+        model: "gemini-1.5-flash-latest",
         contents: prompt,
         config: {
           responseMimeType: "application/json",

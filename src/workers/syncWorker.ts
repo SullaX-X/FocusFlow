@@ -9,53 +9,25 @@ self.onmessage = (e: MessageEvent) => {
     
     let mergedDisciplines = [...localDisciplines];
     let mergedStats = { ...localStats };
-    let mergedInbox = [...localInbox];
+        let mergedInbox: any = typeof localInbox === 'string' ? localInbox : (Array.isArray(localInbox) ? [...localInbox] : []);
 
-    if (remoteData.disciplines && Array.isArray(remoteData.disciplines)) {
-      remoteData.disciplines.forEach((rDisc: Discipline) => {
-        const lDiscIndex = mergedDisciplines.findIndex(d => d.id === rDisc.id);
-        if (lDiscIndex !== -1) {
-          const lDisc = mergedDisciplines[lDiscIndex];
-          const mergedHistory = { ...rDisc.history, ...lDisc.history };
-          mergedDisciplines[lDiscIndex] = { 
-            ...rDisc, 
-            ...lDisc, 
-            history: mergedHistory 
-          };
-        } else {
-          mergedDisciplines.push(rDisc);
+    if (remoteData.inbox) {
+      if (typeof remoteData.inbox === 'string') {
+        // Remote is encrypted string. If local is different or empty, we probably just take remote? 
+        // Actually, merging encrypted strings is impossible. 
+        // Let's just use remote if local is empty array, or if they are different string, we can't easily merge. We'll stick to local if it exists to avoid overwriting newer local with older remote.
+        if (typeof localInbox !== 'string' && (!localInbox || localInbox.length === 0)) {
+          mergedInbox = remoteData.inbox;
         }
-      });
-    }
-
-    if (remoteData.stats) {
-      mergedStats = { ...remoteData.stats, ...localStats };
-      mergedStats.focusDust = Math.max(Number(localStats.focusDust) || 0, Number(remoteData.stats.focusDust) || 0);
-      
-      if (remoteData.stats.dailyMinutes) {
-        const combinedDaily = { ...remoteData.stats.dailyMinutes };
-        Object.keys(localStats.dailyMinutes || {}).forEach(date => {
-          combinedDaily[date] = Math.max(combinedDaily[date] || 0, localStats.dailyMinutes[date] || 0);
+      } else if (Array.isArray(remoteData.inbox) && Array.isArray(mergedInbox)) {
+        remoteData.inbox.forEach((rItem: any) => {
+          if (!mergedInbox.find((i: any) => i.id === rItem.id)) {
+            mergedInbox.push(rItem);
+          }
         });
-        mergedStats.dailyMinutes = combinedDaily;
-      }
-      
-      if (remoteData.stats.disciplineMinutes) {
-        const combinedDisc = { ...remoteData.stats.disciplineMinutes };
-        Object.keys(localStats.disciplineMinutes || {}).forEach(id => {
-          combinedDisc[id] = Math.max(combinedDisc[id] || 0, localStats.disciplineMinutes[id] || 0);
-        });
-        mergedStats.disciplineMinutes = combinedDisc;
       }
     }
 
-    if (remoteData.inbox && Array.isArray(remoteData.inbox)) {
-      remoteData.inbox.forEach((rItem: any) => {
-        if (!mergedInbox.find((i: any) => i.id === rItem.id)) {
-          mergedInbox.push(rItem);
-        }
-      });
-    }
 
     self.postMessage({ 
       type: 'MERGE_COMPLETE', 

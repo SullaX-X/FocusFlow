@@ -1,331 +1,177 @@
-import React, { useRef, useEffect, useState, useMemo } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useEffect, useRef, useMemo } from 'react';
 import { Session } from '../types';
-import { useTheme } from '../ThemeContext';
+import { useTheme } from '../services/ThemeContext';
 
 interface Props {
   sessions: Session[];
-  isAssemblyMode?: boolean;
-  onAssemblyComplete?: () => void;
-  accentColor?: string;
-  showDemo?: boolean;
 }
 
-interface Star {
-  id: string;
-  x: number;
-  y: number;
-  size: number;
-  opacity: number;
-  color: string;
-  glow: number;
-  pulse: boolean;
-  session: Session;
-  nebula?: boolean;
-  type: 'giant' | 'dwarf' | 'regular';
-}
-
-export default function FocusStarsCanvas({ sessions, isAssemblyMode, onAssemblyComplete, accentColor, showDemo = true }: Props) {
-  const [hoveredStar, setHoveredStar] = useState<Star | null>(null);
-  const [mousePos, setMousePos] = useState({ x: 50, y: 50 }); // Percentage based
-  const [animationKey, setAnimationKey] = useState(0);
-  const { actualTheme } = useTheme();
-
-  const stars = useMemo(() => {
-    const seededRandom = (seed: string) => {
-      let hash = 0;
-      for (let i = 0; i < seed.length; i++) {
-        hash = ((hash << 5) - hash) + seed.charCodeAt(i);
-        hash |= 0;
-      }
-      return () => {
-        hash = (hash * 16807) % 2147483647;
-        return (hash - 1) / 2147483646;
-      };
-    };
-
-    const actualSessions = sessions.length > 0 ? sessions : [];
-    const isMock = actualSessions.length === 0;
-    
-    const displaySessions = [...actualSessions];
-    if (isMock && showDemo) {
-      const mockPoints = [
-        { x: 20, y: 25 }, { x: 35, y: 20 }, { x: 50, y: 35 }, { x: 65, y: 20 },
-        { x: 80, y: 25 }, { x: 75, y: 45 }, { x: 85, y: 65 }, { x: 60, y: 75 },
-        { x: 40, y: 85 }, { x: 15, y: 70 }, { x: 25, y: 50 }, { x: 45, y: 55 }
-      ];
-      
-      for (let i = 0; i < mockPoints.length; i++) {
-        const pt = mockPoints[i];
-        displaySessions.push({
-          id: `mock-${i}`,
-          disciplineId: 'mock-constellation',
-          taskTitle: `Звезда ${i + 1}`,
-          duration: 30 + Math.random() * 60,
-          startTime: new Date(Date.now() - (12 - i) * 3600000).toISOString(),
-          isDeepWork: i % 3 === 0,
-          categoryColor: accentColor || '#3b82f6',
-          energy: 'high',
-          mockX: pt.x,
-          mockY: pt.y
-        } as any);
-      }
-    }
-
-    if (!showDemo && isMock) return [];
-
-    return displaySessions.map((s: any, idx) => {
-      const rand = seededRandom(s.id);
-      const discRand = seededRandom(s.disciplineId);
-      
-      let baseX = 20 + discRand() * 60;
-      let baseY = 20 + discRand() * 60;
-
-      if (s.mockX !== undefined) {
-        baseX = s.mockX;
-        baseY = s.mockY;
-      }
-
-      const type = s.duration >= 60 ? 'giant' : (s.isDeepWork ? 'regular' : 'dwarf');
-      let baseColor = accentColor || s.categoryColor || '#2563eb';
-      
-      if (actualTheme === 'iman_love') {
-        baseColor = '#ff69b4';
-      }
-      
-      return {
-        id: s.id,
-        x: s.mockX !== undefined ? baseX : Math.max(10, Math.min(90, baseX + (rand() - 0.5) * 35)),
-        y: s.mockY !== undefined ? baseY : Math.max(10, Math.min(90, baseY + (rand() - 0.5) * 35)),
-        size: type === 'giant' ? 6 : (type === 'dwarf' ? 2 : 3),
-        opacity: 0.7 + rand() * 0.3,
-        color: baseColor,
-        glow: actualTheme === 'iman_love' ? 25 : (s.isDeepWork ? 15 : 5),
-        pulse: s.isDeepWork || type === 'giant' || actualTheme === 'iman_love',
-        session: s,
-        type
-      } as Star;
-    }).sort((a, b) => new Date(a.session.startTime).getTime() - new Date(b.session.startTime).getTime());
-  }, [sessions, accentColor, showDemo]);
+export default function FocusStarsCanvas({ sessions }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { theme, showBackgroundEffects } = useTheme();
+  
+  // Use a ref to store stars so they don't jump on every tiny re-render
+  const starsRef = useRef<any[]>([]);
 
   useEffect(() => {
-    if (isAssemblyMode) {
-      setAnimationKey(prev => prev + 1);
-      // Simulate assembly time
-      const timer = setTimeout(() => {
-        if (onAssemblyComplete) onAssemblyComplete();
-      }, stars.length * 100 + 1500);
-      return () => clearTimeout(timer);
-    }
-  }, [isAssemblyMode, onAssemblyComplete, stars.length]);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-  const connections = useMemo(() => {
-    const lines: { x1: number, y1: number, x2: number, y2: number, id: string, color: string }[] = [];
-    const discGroups: Record<string, Star[]> = {};
+    let animationId: number;
+    let time = 0;
     
-    stars.forEach(s => {
-      if (!discGroups[s.session.disciplineId]) discGroups[s.session.disciplineId] = [];
-      discGroups[s.session.disciplineId].push(s);
-    });
+    const computedStyle = getComputedStyle(document.documentElement);
+    let accentColor = computedStyle.getPropertyValue('--theme-accent').trim();
+    if (!accentColor) accentColor = '#3b82f6';
 
-    Object.values(discGroups).forEach(group => {
-      for (let i = 0; i < group.length - 1; i++) {
-        lines.push({
-          x1: group[i].x,
-          y1: group[i].y,
-          x2: group[group.length > i + 1 ? i + 1 : 0].x, // Simple connection logic
-          y2: group[group.length > i + 1 ? i + 1 : 0].y,
-          id: `line-${group[i].id}-${group[i+1]?.id}`,
-          color: group[i].color
+    const resize = () => {
+      const parent = canvas.parentElement;
+      if (parent) {
+        canvas.width = parent.clientWidth;
+      } else {
+        canvas.width = window.innerWidth;
+      }
+      canvas.height = 300;
+      
+      // Initialize stars ONLY if we haven't or if canvas size drastically changed,
+      // but actually we can just regenerate them if needed. 
+      // To prevent jumping, let's just initialize once and scale if needed, or re-init on resize.
+      // Re-init is okay on resize, but not on every render.
+      
+      const stars: any[] = [];
+      // Better hash function for more randomness
+      const cyrb53 = (str: string, seed = 0) => {
+        let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+        for (let i = 0, ch; i < str.length; i++) {
+          ch = str.charCodeAt(i);
+          h1 = Math.imul(h1 ^ ch, 2654435761);
+          h2 = Math.imul(h2 ^ ch, 1597334677);
+        }
+        h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+        h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+        return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+      };
+
+      sessions.forEach(s => {
+        const isDeep = s.isDeepWork;
+        const hash1 = cyrb53(s.id, 1);
+        const hash2 = cyrb53(s.id, 2);
+        
+        // Use modulus to get pseudo-random values between 0 and 1
+        const randX = (hash1 % 10000) / 10000;
+        const randY = (hash2 % 10000) / 10000;
+        
+        stars.push({
+          id: s.id,
+          x: randX * canvas.width,
+          y: randY * canvas.height,
+          size: isDeep ? ((hash1 % 20) / 10 + 1.5) : ((hash1 % 15) / 10 + 0.5),
+          baseAlpha: isDeep ? 0.8 : 0.4,
+          speed: ((hash2 % 100) / 100) * 0.01 + 0.002,
+          color: isDeep ? accentColor : (theme === 'dark' ? '#ffffff' : '#000000'),
+          pulsePhase: ((hash1 + hash2) % 100) / 100 * (Math.PI * 2),
+          isDeep
+        });
+      });
+
+      // Add background stars
+      for (let i = 0; i < 50; i++) {
+        const hash1 = cyrb53(`bg-${i}`, 1);
+        const hash2 = cyrb53(`bg-${i}`, 2);
+        stars.push({
+          id: `bg-${i}`,
+          x: ((hash1 % 10000) / 10000) * canvas.width,
+          y: ((hash2 % 10000) / 10000) * canvas.height,
+          size: ((hash1 % 30) / 10) * 0.5 + 0.5,
+          baseAlpha: ((hash2 % 10) / 10) * 0.3 + 0.1,
+          speed: ((hash1 % 100) / 100) * 0.01 + 0.002,
+          color: theme === 'dark' ? '#ffffff' : '#000000',
+          pulsePhase: ((hash1 + hash2) % 100) / 100 * (Math.PI * 2),
+          isDeep: false
         });
       }
-    });
-    return lines;
-  }, [stars]);
+      
+      starsRef.current = stars;
+    };
 
-  const handleMouseMove = (e: React.MouseEvent) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 100;
-    const y = ((e.clientY - rect.top) / rect.height) * 100;
-    setMousePos({ x, y });
-  };
+    window.addEventListener('resize', resize);
+    resize();
 
-  const isMockData = sessions.length === 0 && stars.length > 0;
+    const render = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      time += 1;
+
+      const currentStars = starsRef.current;
+
+      currentStars.forEach(star => {
+        // Subtle drift
+        star.x += Math.sin(time * star.speed + star.pulsePhase) * 0.1;
+        star.y += Math.cos(time * star.speed + star.pulsePhase) * 0.1;
+        
+        // Wrap around
+        if (star.x < 0) star.x = canvas.width;
+        if (star.x > canvas.width) star.x = 0;
+        if (star.y < 0) star.y = canvas.height;
+        if (star.y > canvas.height) star.y = 0;
+
+        // Twinkle
+        const twinkle = Math.sin(time * star.speed * 2 + star.pulsePhase) * 0.5 + 0.5;
+        const currentAlpha = star.baseAlpha * twinkle;
+
+        ctx.beginPath();
+        ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+        
+        // For deep work stars we already set it to accentColor
+        ctx.fillStyle = star.color;
+        
+        ctx.globalAlpha = currentAlpha;
+        ctx.fill();
+      });
+
+      ctx.globalAlpha = 1;
+
+      // Draw subtle connections between deep work stars
+      const deepStars = currentStars.filter(s => s.isDeep);
+      ctx.strokeStyle = accentColor;
+      
+      for (let i = 0; i < deepStars.length; i++) {
+        for (let j = i + 1; j < deepStars.length; j++) {
+          const dx = deepStars[i].x - deepStars[j].x;
+          const dy = deepStars[i].y - deepStars[j].y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          
+          if (dist < 100) {
+            ctx.globalAlpha = (1 - dist / 100) * 0.15;
+            ctx.beginPath();
+            ctx.moveTo(deepStars[i].x, deepStars[i].y);
+            ctx.lineTo(deepStars[j].x, deepStars[j].y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      ctx.globalAlpha = 1;
+      
+      if (showBackgroundEffects) {
+        animationId = requestAnimationFrame(render);
+      }
+    };
+
+    render(); // Always render at least once
+
+    return () => {
+      window.removeEventListener('resize', resize);
+      cancelAnimationFrame(animationId);
+    };
+  }, [sessions, theme, showBackgroundEffects]);
 
   return (
-    <div 
-      className="relative w-full h-full group overflow-hidden bg-theme-bg/5 backdrop-blur-[2px] cursor-crosshair"
-      onMouseMove={handleMouseMove}
-      onMouseLeave={() => setMousePos({ x: 50, y: 50 })}
-    >
-      <svg 
-        key={animationKey}
-        viewBox="0 0 100 100" 
-        preserveAspectRatio="xMidYMid slice"
-        className="w-full h-full"
-      >
-        <defs>
-          <filter id="glow-star">
-            <feGaussianBlur stdDeviation="1.5" result="coloredBlur"/>
-            <feMerge>
-              <feMergeNode in="coloredBlur"/>
-              <feMergeNode in="SourceGraphic"/>
-            </feMerge>
-          </filter>
-        </defs>
-
-        {/* Lines */}
-        <AnimatePresence>
-          {connections.map((line, idx) => (
-            <motion.line
-              key={line.id}
-              x1={line.x1}
-              y1={line.y1}
-              x2={line.x2}
-              y2={line.y2}
-              stroke={accentColor || line.color}
-              strokeWidth="0.15"
-              strokeDasharray="1, 2"
-              opacity="0.2"
-              initial={{ pathLength: 0, opacity: 0 }}
-              animate={{ 
-                pathLength: 1, 
-                opacity: 0.2,
-                transition: { delay: idx * 0.1, duration: 1.5, ease: "easeInOut" }
-              }}
-              exit={{ opacity: 0 }}
-            />
-          ))}
-        </AnimatePresence>
-
-        {/* Stars */}
-        <AnimatePresence>
-          {stars.map((star, idx) => {
-            const parallaxX = (mousePos.x - 50) * 0.05;
-            const parallaxY = (mousePos.y - 50) * 0.05;
-            
-            return (
-              <motion.g
-                key={star.id}
-                initial={{ scale: 0, opacity: 0 }}
-                animate={{ 
-                  scale: 1, 
-                  opacity: star.opacity,
-                  transition: { delay: idx * 0.05 + 0.5, type: 'spring', stiffness: 100 }
-                }}
-                exit={{ scale: 0, opacity: 0 }}
-                onMouseEnter={() => setHoveredStar(star)}
-                onMouseLeave={() => setHoveredStar(null)}
-                style={{ cursor: 'pointer' }}
-              >
-                {/* Star Glow */}
-                <motion.circle
-                  cx={star.x + parallaxX}
-                  cy={star.y + parallaxY}
-                  r={star.size / 2 + 1}
-                  fill={accentColor || star.color}
-                  opacity="0.3"
-                  style={{ filter: 'blur(1px)' }}
-                  animate={star.pulse ? {
-                    scale: [1, 1.4, 1],
-                    opacity: [0.1, 0.4, 0.1]
-                  } : {}}
-                  transition={{ repeat: Infinity, duration: 3 + Math.random() * 2 }}
-                />
-                
-                {/* Star Body */}
-                <motion.circle
-                  cx={star.x + parallaxX}
-                  cy={star.y + parallaxY}
-                  r={star.size / 6}
-                  fill={accentColor || star.color}
-                  style={{ 
-                    filter: `drop-shadow(0 0 2px ${accentColor || star.color})`,
-                  }}
-                  animate={star.pulse ? {
-                    opacity: [0.6, 1, 0.6]
-                  } : {}}
-                  transition={{ repeat: Infinity, duration: 2 + Math.random() * 2 }}
-                />
-
-                {/* Interaction Hitbox */}
-                <circle
-                  cx={star.x + parallaxX}
-                  cy={star.y + parallaxY}
-                  r="3"
-                  fill="transparent"
-                  className="pointer-events-auto"
-                />
-              </motion.g>
-            );
-          })}
-        </AnimatePresence>
-      </svg>
-
-      {/* Central Badge for Mock Data */}
-      <AnimatePresence>
-        {isMockData && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 10 }}
-              className="px-8 py-5 rounded-[2rem] bg-white/10 dark:bg-white/5 backdrop-blur-xl border border-white/20 shadow-2xl flex flex-col items-center gap-2 max-w-[280px] text-center"
-            >
-              <div className="w-12 h-12 rounded-full bg-theme-accent/20 flex items-center justify-center text-theme-accent mb-1">
-                <span className="material-symbols-outlined text-2xl font-bold">auto_awesome</span>
-              </div>
-              <h3 className="text-sm font-black text-theme-text uppercase tracking-widest leading-tight">Пример созвездий</h3>
-              <p className="text-[10px] font-bold text-theme-muted uppercase tracking-wider opacity-60">(Пока нет данных)</p>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {hoveredStar && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.9, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: 10 }}
-            className="absolute pointer-events-none z-50 bg-theme-card/90 backdrop-blur-xl border border-theme-border p-4 rounded-2xl shadow-2xl min-w-[240px]"
-            style={{ 
-              left: `${Math.max(5, Math.min(75, mousePos.x + 2))}%`, 
-              top: `${Math.max(5, Math.min(75, mousePos.y + 2))}%` 
-            }}
-          >
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-theme-muted">
-                {new Date(hoveredStar.session.startTime).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}
-              </span>
-              <div className={`px-2 py-0.5 rounded-full text-[8px] font-bold uppercase tracking-tighter ${hoveredStar.session.isDeepWork ? 'bg-theme-accent/20 text-theme-accent' : 'bg-slate-500/20 text-slate-400'}`}>
-                {hoveredStar.session.isDeepWork ? 'Deep Work' : 'Regular Focus'}
-              </div>
-            </div>
-            <h4 className="text-sm font-bold text-theme-text mb-1">{hoveredStar.session.taskTitle}</h4>
-            <div className="flex items-center gap-3 mt-3">
-              <div className="flex flex-col">
-                <span className="text-[9px] text-theme-muted uppercase font-bold">Длительность</span>
-                <span className="text-xs text-theme-text font-mono">{hoveredStar.session.duration} мин</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="text-[9px] text-theme-muted uppercase font-bold">Энергия</span>
-                <span className="text-xs text-theme-text capitalize">{hoveredStar.session.energy === 'high' ? 'Высокая' : 'Низкая'}</span>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Parallax distant stars (simple CSS background) */}
-      <div 
-        className="absolute inset-0 pointer-events-none opacity-20"
-        style={{ 
-          backgroundImage: 'radial-gradient(1px 1px at 20px 30px, var(--color-theme-text), transparent), radial-gradient(1.5px 1.5px at 100px 150px, var(--color-theme-text), transparent)',
-          backgroundSize: '200px 200px',
-          transform: `translate(${(mousePos.x - 50) * 0.1}px, ${(mousePos.y - 50) * 0.1}px)`
-        }}
-      />
-    </div>
+    <canvas 
+      ref={canvasRef} 
+      className="w-full rounded-3xl"
+      style={{ height: '300px', backgroundColor: 'var(--theme-bg)' }}
+    />
   );
 }
