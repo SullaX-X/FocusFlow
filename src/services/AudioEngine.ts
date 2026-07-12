@@ -102,14 +102,16 @@ export class AudioEngine {
     this.checkState();
 
     if (options?.type === 'file' && options?.url) {
-      // Resolve path relative to the application's base URL
-      let finalUrl = options.url;
-      if (finalUrl.startsWith('/')) {
-        const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-        finalUrl = base + finalUrl;
-      }
+      // Resolve path relative to the application's base URL (important for GitHub Pages)
+      // We ensure the path doesn't start with / when appending to base, 
+      // or use the URL constructor which handles this naturally if base ends with /
+      const baseUrl = new URL(import.meta.env.BASE_URL || '/', window.location.origin).href;
       
-      const url = new URL(finalUrl, window.location.origin).href;
+      // If the URL is already absolute (starts with http), use it as is
+      // Otherwise, resolve it against the application base
+      const url = options.url.startsWith('http') 
+        ? options.url 
+        : new URL(options.url.replace(/^\//, ''), baseUrl).href;
       
       console.log(`[AudioEngine] Playing file audio: ${url}`);
       
