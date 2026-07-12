@@ -346,54 +346,62 @@ export default function App() {
 
       // 1. Pull from Firebase if enabled
       if (user && syncStrategy.firebase) {
-        const cloudData = await syncService.loadFromCloud();
-        if (cloudData) {
-          mergedData = cloudData;
+        try {
+          const cloudData = await syncService.loadFromCloud();
+          if (cloudData) mergedData = cloudData;
+        } catch (e) {
+          console.warn('Firebase pull error:', e);
         }
       }
 
-      // 2. Pull from Sheets if enabled and no Firebase data or if we want to merge
+      // 2. Pull from Sheets if enabled
       const webhookUrl = localStorage.getItem('focusmoon_webhook_url');
       if (webhookUrl && syncStrategy.sheets) {
-        const remoteData = await pullFromSheets(webhookUrl);
-        if (remoteData) {
-          if (mergedData) {
-            // Merge Firebase data with Sheets data? 
-            // For now, let's say Firebase is primary, but if Sheets has something new, we could merge.
-            // Simplified: if both enabled, merge local + Firebase + Sheets.
-            mergedData = syncService.merge(mergedData, remoteData);
-          } else {
-            mergedData = remoteData;
+        try {
+          const remoteData = await pullFromSheets(webhookUrl);
+          if (remoteData) {
+            if (mergedData) {
+              mergedData = syncService.merge(mergedData, remoteData);
+            } else {
+              mergedData = remoteData;
+            }
           }
+        } catch (e) {
+          console.warn('Sheets pull error:', e);
         }
       }
 
-      if (mergedData) {
-        const rawInbox = localStorage.getItem('focusmoon_inbox');
-        const localInbox = rawInbox ? (rawInbox.startsWith('ENC:') ? rawInbox : JSON.parse(rawInbox)) : [];
-        
-        const localData = {
-          stats,
-          disciplines,
-          inbox: localInbox,
-          settings: { 
-            theme, showBackgroundEffects, tabTimer, performanceMode, powerSaving,
-            simplifiedConstellations, staticElements, simplifiedUI
-          }
-        };
+      const rawInbox = localStorage.getItem('focusmoon_inbox');
+      const localInbox = rawInbox ? (rawInbox.startsWith('ENC:') ? rawInbox : JSON.parse(rawInbox)) : [];
+      
+      const localData = {
+        stats,
+        disciplines,
+        inbox: localInbox,
+        settings: { 
+          theme, showBackgroundEffects, tabTimer, performanceMode, powerSaving,
+          simplifiedConstellations, staticElements, simplifiedUI
+        }
+      };
 
-        const finalMerged = syncService.merge(localData as any, mergedData);
-        applySyncData(finalMerged);
-        
-        // Save back to both if needed
-        if (user && syncStrategy.firebase) await syncService.saveToCloud(finalMerged);
-        if (webhookUrl && syncStrategy.sheets) await syncToSheets(finalMerged, webhookUrl);
+      // Always merge with local to preserve recent changes
+      const finalMerged = mergedData ? syncService.merge(localData as any, mergedData) : localData;
+      
+      if (mergedData) {
+        applySyncData(finalMerged as any);
       }
+      
+      // Save back to both if enabled to ensure parity
+      const syncPromises = [];
+      if (user && syncStrategy.firebase) syncPromises.push(syncService.saveToCloud(finalMerged as any));
+      if (webhookUrl && syncStrategy.sheets) syncPromises.push(syncToSheets(finalMerged as any, webhookUrl));
+      
+      if (syncPromises.length > 0) await Promise.all(syncPromises);
       
       setSyncStatus('success');
       setTimeout(() => setSyncStatus('idle'), 3000);
     } catch (error) {
-      console.warn('Pull failed:', error);
+      console.error('Sync failed:', error);
       setSyncStatus('error');
     }
   };

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Copy, Check, ChevronRight, Sparkles, Brain, Music, Database, Settings as SettingsIcon, Info, Download, Trash2, Eye, EyeOff, ExternalLink, Activity, Upload } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { Copy, Check, ChevronRight, Sparkles, Brain, Music, Database, Settings as SettingsIcon, Info, Download, Trash2, Eye, EyeOff, ExternalLink, Activity, Upload, Table } from 'lucide-react';
 import ConfirmModal from '../ui/ConfirmModal';
 import { formatDate } from "../../types";
 import { syncToSheets, pullFromSheets } from '../../services/sheets';
@@ -157,6 +158,41 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  };
+
+  const exportToExcel = () => {
+    try {
+      const disciplines = JSON.parse(localStorage.getItem('focusmoon_disciplines') || '[]');
+      const statsData = JSON.parse(localStorage.getItem('focusmoon_stats') || '{}');
+
+      const wb = XLSX.utils.book_new();
+
+      // Disciplines Sheet
+      const ds = disciplines.map((d: any) => ({
+        ID: d.id,
+        Name: d.name,
+        Level: d.level,
+        Experience: d.exp,
+        Category: d.category,
+        Tasks: d.tasks?.length || 0
+      }));
+      const wsDisciplines = XLSX.utils.json_to_sheet(ds);
+      XLSX.utils.book_append_sheet(wb, wsDisciplines, "Disciplines");
+
+      // Stats Sheet
+      const ss = [{
+        User: statsData.userName || 'Guest',
+        Currency: statsData.focusMoon || 0,
+        TotalTime: statsData.totalFocusTime || 0,
+        Level: statsData.level || 1
+      }];
+      const wsStats = XLSX.utils.json_to_sheet(ss);
+      XLSX.utils.book_append_sheet(wb, wsStats, "Stats");
+
+      XLSX.writeFile(wb, `FocusMoon_Data_${new Date().toISOString().split('T')[0]}.xlsx`);
+    } catch (e) {
+      console.error('Excel export failed:', e);
+    }
   };
 
   const handleImportData = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -638,109 +674,55 @@ function doGet() {
           <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Выбор хранения данных</h3>
           <Tooltip text="Выберите, куда дублировать ваши локальные данные для синхронизации между устройствами." />
         </div>
-        <div className="space-y-3">
-          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-bold">Cloud Sync (Firebase)</p>
-                <p className="text-[11px] text-theme-muted">Синхронизация через ваш Google аккаунт (требуется вход в профиле)</p>
-              </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md relative overflow-hidden group">
+            <div className="absolute top-0 right-0 p-3 opacity-20 group-hover:opacity-40 transition-opacity">
+              <Database className="w-8 h-8" />
+            </div>
+            <div className="flex items-center justify-between mb-4">
+              <p className="text-sm font-bold">Cloud Sync (Firebase)</p>
               <Toggle 
                 active={syncStrategy.firebase} 
                 onChange={(val) => setSyncStrategy(prev => ({ ...prev, firebase: val }))} 
               />
             </div>
+            <p className="text-[11px] text-theme-muted mb-4">Автоматическая синхронизация через Google аккаунт. Рекомендуется для большинства.</p>
           </div>
 
-          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-bold">Excel/Sheets Sync</p>
-                <p className="text-[11px] text-theme-muted">Синхронизация через Google Sheets Webhook</p>
-              </div>
+          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md relative overflow-hidden group">
+            <div className="absolute top-0 right-0 p-3 opacity-20 group-hover:opacity-40 transition-opacity">
+              <Table className="w-8 h-8" />
+            </div>
+            <div className="flex items-center justify-between mb-4">
+              <p className="text-sm font-bold">Excel/Sheets Sync</p>
               <Toggle 
                 active={syncStrategy.sheets} 
                 onChange={(val) => setSyncStrategy(prev => ({ ...prev, sheets: val }))} 
               />
             </div>
+            <p className="text-[11px] text-theme-muted mb-4">Синхронизация через Google Sheets Webhook. Данные сохраняются в вашу таблицу.</p>
           </div>
         </div>
       </section>
 
       <section>
         <div className="flex items-center gap-3 mb-6">
-          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Google Sheets Webhook</h3>
-        </div>
-        
-        <div className="space-y-5">
-          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
-            <input 
-              type="url" 
-              value={webhookUrl}
-              onChange={e => setWebhookUrl(e.target.value)}
-              className="w-full bg-theme-text/2 border border-theme-text/10 rounded-xl px-4 py-4 text-sm focus:outline-none focus:border-theme-accent transition-all"
-              placeholder="https://script.google.com/macros/s/.../exec"
-            />
-            
-            <div className="flex gap-3 mt-4">
-              <button 
-                onClick={handleSave}
-                className="flex-1 py-4 bg-theme-accent text-text-on-accent font-black rounded-xl text-xs uppercase tracking-widest shadow-lg shadow-theme-accent/20 hover:scale-[1.02] active:scale-[0.98] transition-all"
-              >
-                {saved ? 'Сохранено!' : 'Сохранить URL'}
-              </button>
-              <button 
-                onClick={handleManualSync}
-                disabled={!webhookUrl || isSyncing}
-                className="flex-1 py-4 bg-theme-text/5 border border-theme-text/10 text-theme-text rounded-xl text-xs font-black uppercase tracking-widest hover:bg-theme-text/10 transition-all disabled:opacity-50"
-              >
-                {isSyncing ? 'Синхрон...' : syncSuccess ? 'Успешно!' : 'Синхронизация'}
-              </button>
-            </div>
-          </div>
-
-          <details className="bg-theme-card/30 border border-theme-border/50 rounded-2xl overflow-hidden group">
-            <summary className="flex items-center justify-between p-5 cursor-pointer hover:bg-theme-text/2 transition-colors">
-              <span className="text-sm font-bold flex items-center gap-2">
-                <Info className="w-4 h-4 text-theme-accent" />
-                Как настроить интеграцию?
-              </span>
-              <ChevronRight className="w-4 h-4 group-open:rotate-90 transition-transform" />
-            </summary>
-            <div className="p-5 pt-0 space-y-4 text-xs text-theme-muted leading-relaxed border-t border-theme-border/30">
-              <p>1. Создайте таблицу в <a href="https://sheets.new" target="_blank" rel="noreferrer" className="text-theme-accent hover:underline">Google Sheets</a>.</p>
-              <p>2. В меню выберите: <b>Extensions (Расширения)</b> {'>'} <b>Apps Script</b>.</p>
-              <p>3. Скопируйте код ниже и вставьте его вместо всего содержимого:</p>
-              
-              <div className="relative group/code">
-                <pre className="bg-black/20 p-4 rounded-xl font-mono text-[10px] overflow-x-auto text-theme-text">
-                  {scriptCode}
-                </pre>
-                <button 
-                  onClick={() => {
-                    navigator.clipboard.writeText(scriptCode);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 2000);
-                  }}
-                  className="absolute top-2 right-2 p-2 bg-theme-card/80 border border-theme-border/50 rounded-lg hover:bg-theme-accent hover:text-text-on-accent transition-all"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-              
-              <p>4. Нажмите <b>Deploy (Развернуть)</b> {'>'} <b>New Deployment</b>.</p>
-              <p>5. Выберите тип <b>Web App</b>. В поле "Who has access" выберите <b>Anyone</b>.</p>
-              <p>6. Скопируйте <b>Web App URL</b> и вставьте его в поле выше.</p>
-            </div>
-          </details>
-        </div>
-      </section>
-
-      <section>
-        <div className="flex items-center gap-3 mb-6">
-          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Локальное управление</h3>
+          <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Локальные инструменты</h3>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+          <button 
+            onClick={exportToExcel}
+            className="flex flex-col items-start justify-between p-6 rounded-2xl bg-green-500/5 border border-green-500/10 hover:bg-green-500/10 transition-all group min-h-[140px]"
+          >
+            <div className="w-12 h-12 rounded-xl bg-green-500/10 flex items-center justify-center text-green-500 group-hover:scale-110 transition-transform">
+              <Table className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-green-500">Экспорт Excel</p>
+              <p className="text-[10px] text-green-500/50 uppercase tracking-widest font-black mt-1">Скачать .xlsx</p>
+            </div>
+          </button>
+
           <button 
             onClick={handleExportData}
             className="flex flex-col items-start justify-between p-6 rounded-2xl bg-theme-text/2 border border-theme-text/5 hover:bg-theme-text/5 transition-all group min-h-[140px]"
@@ -771,21 +753,41 @@ function doGet() {
               </div>
             </div>
           </div>
-          
-          <button 
-            onClick={() => setShowConfirmReset(true)}
-            className="flex flex-col items-start justify-between p-6 rounded-2xl bg-red-500/5 border border-red-500/10 hover:bg-red-500/10 transition-all group min-h-[140px]"
-          >
-            <div className="w-12 h-12 rounded-xl bg-red-500/10 flex items-center justify-center text-red-500 group-hover:scale-110 transition-transform">
-              <Trash2 className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-sm font-bold text-red-500">Сброс данных</p>
-              <p className="text-[10px] text-red-500/50 uppercase tracking-widest font-black mt-1">Удалить всё</p>
-            </div>
-          </button>
         </div>
       </section>
+
+      {syncStrategy.sheets && (
+        <section className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="flex items-center gap-3 mb-6">
+            <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Google Sheets Webhook</h3>
+          </div>
+          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
+            <input 
+              type="url" 
+              value={webhookUrl}
+              onChange={e => setWebhookUrl(e.target.value)}
+              className="w-full bg-theme-text/2 border border-theme-text/10 rounded-xl px-4 py-4 text-sm focus:outline-none focus:border-theme-accent transition-all"
+              placeholder="https://script.google.com/macros/s/.../exec"
+            />
+            
+            <div className="flex gap-3 mt-4">
+              <button 
+                onClick={handleSave}
+                className="flex-1 py-4 bg-theme-accent text-text-on-accent font-black rounded-xl text-xs uppercase tracking-widest shadow-lg shadow-theme-accent/20 hover:scale-[1.02] active:scale-[0.98] transition-all"
+              >
+                {saved ? 'Сохранено!' : 'Сохранить URL'}
+              </button>
+              <button 
+                onClick={handleManualSync}
+                disabled={!webhookUrl || isSyncing}
+                className="flex-1 py-4 bg-theme-text/5 border border-theme-text/10 text-theme-text rounded-xl text-xs font-black uppercase tracking-widest hover:bg-theme-text/10 transition-all disabled:opacity-50"
+              >
+                {isSyncing ? 'Синхрон...' : syncSuccess ? 'Успешно!' : 'Синхронизация'}
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 
