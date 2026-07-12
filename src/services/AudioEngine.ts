@@ -103,46 +103,55 @@ export class AudioEngine {
 
     if (options?.type === 'file' && options?.url) {
       // Resolve path relative to the application's base URL (important for GitHub Pages)
-      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-      let finalUrl = options.url;
+      const base = import.meta.env.BASE_URL || '/';
+      const path = options.url.startsWith('/') ? options.url.slice(1) : options.url;
+      const finalPath = base + (base.endsWith('/') ? '' : '/') + path;
+      const url = new URL(finalPath, window.location.origin).href;
       
-      if (finalUrl.startsWith('http')) {
-        // Already absolute
-      } else {
-        // Ensure path starts with / for relative resolution
-        if (!finalUrl.startsWith('/')) finalUrl = '/' + finalUrl;
-        finalUrl = base + finalUrl;
-      }
-
-      const url = new URL(finalUrl, window.location.origin).href;
+      if (!this.ctx) return;
       
-      console.log(`[AudioEngine] Playing file audio: ${url}`);
+      localNode.stopFn = () => { isPlaying = false; };
       
-      const audioEl = new Audio();
-      audioEl.src = url;
-      audioEl.loop = true;
-      audioEl.crossOrigin = "anonymous";
-      audioEl.volume = volume;
+      console.log(`[AudioEngine] Fetching audio from: ${url}`);
       
-      localNode.audioEl = audioEl;
-      localNode.stopFn = () => {
-        try {
-          audioEl.pause();
-          audioEl.src = '';
-          audioEl.load();
-        } catch (e) {}
-      };
-
-      // Ensure context is running on interaction
-      if (this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(console.error);
-      }
-
-      audioEl.play().catch(e => {
-        console.error(`[AudioEngine] Playback failed for ${url}:`, e);
-        // If it failed because of user interaction, it will try again on next activity
-      });
-      
+      fetch(url)
+        .then(response => {
+          if (!response.ok) {
+            console.error(`[AudioEngine] HTTP ${response.status} for ${url}`);
+            throw new Error("Fetch failed: " + response.status);
+          }
+          return response.arrayBuffer();
+        })
+        .then(arrayBuffer => {
+          if (!isPlaying || !this.ctx) return;
+          return this.ctx.decodeAudioData(arrayBuffer);
+        })
+        .then(audioBuffer => {
+          if (!isPlaying || !audioBuffer || !this.ctx) return;
+          
+          const bufferSource = this.ctx.createBufferSource();
+          bufferSource.buffer = audioBuffer;
+          bufferSource.loop = true;
+          
+          // Connect to the gainNode created above (which has the ramp-up)
+          bufferSource.connect(gainNode);
+          
+          bufferSource.start();
+          
+          localNode.source = bufferSource;
+          localNode.stopFn = () => {
+            isPlaying = false;
+            try {
+              bufferSource.stop();
+            } catch(e) {}
+            bufferSource.disconnect();
+            gainNode.disconnect();
+          };
+        })
+        .catch(e => {
+          console.error("[AudioEngine] Failed to fetch or decode audio file:", url, e);
+        });
+        
       return;
     }
 
