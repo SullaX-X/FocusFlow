@@ -25,11 +25,14 @@ import StarsBackground from './components/StarsBackground';
 import { useBrowserEngagement } from './hooks/useBrowserEngagement';
 import { motion, AnimatePresence } from 'motion/react';
 import { Discipline, Tab, Task, formatDate } from './types';
-import { LayoutDashboard, CheckSquare, BarChart2, Settings as SettingsIcon, Moon, Star, Sparkles, User, Heart } from 'lucide-react';
+import { LayoutDashboard, CheckSquare, BarChart2, Settings as SettingsIcon, Moon, Star, Sparkles, User as UserIcon, Heart } from 'lucide-react';
 import confetti from './utils/confetti';
 import { syncToSheets, pullFromSheets } from './services/sheets';
 import { useTheme } from './services/ThemeContext';
 import { useGlobalAudio } from './services/AudioContext';
+import { syncService } from './services/SyncService';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { auth } from './services/firebase';
 
 const APP_VERSION = '2.3';
 
@@ -44,6 +47,8 @@ export default function App() {
   const [isHydrating, setIsHydrating] = useState(true);
   const [showChangelog, setShowChangelog] = useState(false);
   const [isPageVisible, setIsPageVisible] = useState(true);
+  const [user, setUser] = useState<User | null>(null);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'success' | 'error' | 'offline'>('idle');
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -59,7 +64,12 @@ export default function App() {
   const [isStorageLoaded, setIsStorageLoaded] = useState(false);
 
 
-  const { theme, setTheme, themes, actualTheme, showBackgroundEffects, tabTimer, previewTheme, setPreviewTheme } = useTheme();
+  const { 
+    theme, setTheme, themes, actualTheme, showBackgroundEffects, setShowBackgroundEffects, 
+    tabTimer, setTabTimer, performanceMode, setPerformanceMode, powerSaving, setPowerSaving,
+    simplifiedConstellations, setSimplifiedConstellations, staticElements, setStaticElements,
+    simplifiedUI, setSimplifiedUI, previewTheme, setPreviewTheme 
+  } = useTheme();
   const { newlyUnlocked, setNewlyUnlocked } = useAchievements(stats);
 
   useEffect(() => {
@@ -99,6 +109,102 @@ export default function App() {
     actualTheme,
     disabled: !!focusTask
   });
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      if (currentUser) {
+        handleCloudSync(currentUser);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const applySyncData = (cloudData: any) => {
+    if (!cloudData) return;
+    
+    if (cloudData.stats) setStats(cloudData.stats);
+    if (cloudData.disciplines) setDisciplines(cloudData.disciplines);
+    
+    if (cloudData.settings) {
+      const s = cloudData.settings;
+      if (s.theme) setTheme(s.theme);
+      if (s.showBackgroundEffects !== undefined) setShowBackgroundEffects(s.showBackgroundEffects);
+      if (s.tabTimer !== undefined) setTabTimer(s.tabTimer);
+      if (s.performanceMode !== undefined) setPerformanceMode(s.performanceMode);
+      if (s.powerSaving !== undefined) setPowerSaving(s.powerSaving);
+      if (s.simplifiedConstellations !== undefined) setSimplifiedConstellations(s.simplifiedConstellations);
+      if (s.staticElements !== undefined) setStaticElements(s.staticElements);
+      if (s.simplifiedUI !== undefined) setSimplifiedUI(s.simplifiedUI);
+    }
+
+    if (cloudData.inbox) {
+      localStorage.setItem('focusmoon_inbox', typeof cloudData.inbox === 'string' ? cloudData.inbox : JSON.stringify(cloudData.inbox));
+      window.dispatchEvent(new Event('focusmoon_inbox_updated'));
+    }
+  };
+
+  const handleCloudSync = async (currentUser: User) => {
+    setSyncStatus('syncing');
+    try {
+      const cloudData = await syncService.loadFromCloud();
+      if (cloudData) {
+        applySyncData(cloudData);
+        // Also save current local + cloud merged back if needed? 
+        // SyncService.merge is better used here if we want to preserve local work
+      } else {
+        await syncService.saveToCloud({
+          stats,
+          disciplines,
+          settings: {
+            theme, showBackgroundEffects, tabTimer, performanceMode, powerSaving,
+            simplifiedConstellations, staticElements, simplifiedUI
+          }
+        });
+      }
+      setSyncStatus('success');
+      setTimeout(() => setSyncStatus('idle'), 3000);
+    } catch (error) {
+      console.error('Initial sync failed:', error);
+      setSyncStatus('error');
+    }
+  };
+
+  // Periodic Cloud Sync
+  useEffect(() => {
+    if (!user || !isStorageLoaded) return;
+
+    const interval = setInterval(async () => {
+      if (!navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+
+      setSyncStatus('syncing');
+      try {
+        await syncService.saveToCloud({
+          stats,
+          disciplines,
+          settings: {
+            theme,
+            showBackgroundEffects,
+            tabTimer,
+            performanceMode,
+            powerSaving,
+            simplifiedConstellations,
+            staticElements,
+            simplifiedUI
+          }
+        });
+        setSyncStatus('success');
+        setTimeout(() => setSyncStatus('idle'), 3000);
+      } catch (error) {
+        setSyncStatus('error');
+      }
+    }, 60000); // Sync every minute
+
+    return () => clearInterval(interval);
+  }, [user, stats, disciplines, theme, showBackgroundEffects, tabTimer, performanceMode, powerSaving, simplifiedConstellations, staticElements, simplifiedUI, isStorageLoaded]);
 
   useEffect(() => {
     const loadStorage = () => {
@@ -213,7 +319,6 @@ export default function App() {
     return () => window.removeEventListener('set_tab', handleSetTab);
   }, []);
 
-  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'success' | 'error' | 'offline'>('idle');
   const isFirstLoad = useRef(true);
   const previousDisciplines = useRef<Discipline[]>([]);
   const isRollingBack = useRef(false);
@@ -226,48 +331,70 @@ export default function App() {
   };
 
   const pullData = async () => {
+    if (!navigator.onLine) {
+      setSyncStatus('offline');
+      return;
+    }
+
+    if (user) {
+      setSyncStatus('syncing');
+      try {
+        const cloudData = await syncService.loadFromCloud();
+        if (cloudData) {
+          const rawInbox = localStorage.getItem('focusmoon_inbox');
+          const localInbox = rawInbox ? (rawInbox.startsWith('ENC:') ? rawInbox : JSON.parse(rawInbox)) : [];
+          
+          const localData = {
+            stats,
+            disciplines,
+            inbox: localInbox,
+            settings: { 
+              theme, showBackgroundEffects, tabTimer, performanceMode, powerSaving,
+              simplifiedConstellations, staticElements, simplifiedUI
+            }
+          };
+
+          const merged = syncService.merge(localData as any, cloudData);
+          applySyncData(merged);
+          await syncService.saveToCloud(merged);
+        }
+        setSyncStatus('success');
+        setTimeout(() => setSyncStatus('idle'), 3000);
+      } catch (error) {
+        setSyncStatus('error');
+      }
+      return;
+    }
+
     const webhookUrl = localStorage.getItem('focusmoon_webhook_url');
-    if (webhookUrl && navigator.onLine) {
+    if (webhookUrl) {
       setSyncStatus('syncing');
       try {
         const remoteData = await pullFromSheets(webhookUrl);
         if (remoteData) {
-          const syncWorker = new Worker(new URL('./workers/syncWorker.ts', import.meta.url), { type: 'module' });
+          const rawInbox = localStorage.getItem('focusmoon_inbox');
+          const localInbox = rawInbox ? (rawInbox.startsWith('ENC:') ? rawInbox : JSON.parse(rawInbox)) : [];
           
-          syncWorker.onmessage = (e) => {
-            const { type, payload } = e.data;
-            if (type === 'MERGE_COMPLETE') {
-              const { mergedDisciplines, mergedStats, mergedInbox } = payload;
-              setDisciplines(mergedDisciplines);
-              setStats(mergedStats);
-              previousDisciplines.current = mergedDisciplines;
-              
-              localStorage.setItem('focusmoon_inbox', typeof mergedInbox === 'string' ? mergedInbox : JSON.stringify(mergedInbox));
-              window.dispatchEvent(new Event('focusmoon_inbox_updated'));
-              syncWorker.terminate();
-            }
+          const localData = {
+            stats,
+            disciplines,
+            inbox: localInbox,
+            settings: { theme, showBackgroundEffects, tabTimer }
           };
 
-          const rawInbox = localStorage.getItem('focusmoon_inbox');
-          const payloadLocalInbox = rawInbox ? (rawInbox.startsWith('ENC:') ? rawInbox : JSON.parse(rawInbox)) : [];
-
-          syncWorker.postMessage({ 
-            type: 'MERGE_DATA', 
-            payload: { 
-              remoteData, 
-              localDisciplines: disciplines, 
-              localStats: stats,
-              localInbox: payloadLocalInbox
-            } 
-          });
+          const merged = syncService.merge(localData as any, remoteData);
+          setDisciplines(merged.disciplines);
+          setStats(merged.stats);
+          
+          localStorage.setItem('focusmoon_inbox', typeof merged.inbox === 'string' ? merged.inbox : JSON.stringify(merged.inbox));
+          window.dispatchEvent(new Event('focusmoon_inbox_updated'));
         }
+        setSyncStatus('success');
+        setTimeout(() => setSyncStatus('idle'), 3000);
       } catch (e) {
-        console.warn('Silent sync error (CORS/Deployment issue):', e);
-      } finally {
-        setSyncStatus('idle');
+        console.warn('Sheets pull error:', e);
+        setSyncStatus('error');
       }
-    } else {
-      previousDisciplines.current = disciplines;
     }
   };
 
@@ -302,58 +429,50 @@ export default function App() {
     
     localStorage.setItem('focusmoon_disciplines', JSON.stringify(disciplines));
     
-    if (isRollingBack.current) {
-      isRollingBack.current = false;
-      return;
-    }
-
     const syncData = async () => {
-      if (!isFirstLoad.current) {
-        if (!navigator.onLine) {
-           setSyncStatus('offline');
-           return;
-        }
-        setSyncStatus('syncing');
-        try {
-          const webhookUrl = localStorage.getItem('focusmoon_webhook_url');
-          if (webhookUrl) {
-            
-            let inboxData: any = [];
-            const rawInbox = localStorage.getItem('focusmoon_inbox');
-            if (rawInbox) {
-              if (rawInbox.startsWith('ENC:')) {
-                inboxData = rawInbox; // Send as string to Sheets
-              } else {
-                try { inboxData = JSON.parse(rawInbox); } catch(e) {}
-              }
-            }
+      if (isFirstLoad.current) {
+        isFirstLoad.current = false;
+        return;
+      }
 
-            const fullData = { disciplines, stats, inbox: inboxData, premium_status: localStorage.getItem('focusmoon_premium') === 'true' };
-            
-            await syncToSheets(fullData, webhookUrl);
-            setSyncStatus('success');
-            previousDisciplines.current = disciplines;
-            setTimeout(() => setSyncStatus('idle'), 3000);
-          } else {
-            previousDisciplines.current = disciplines;
-            setSyncStatus('idle');
-          }
-        } catch (e) {
-          console.warn('Failed to sync to sheets (likely CORS issue):', e);
-          setSyncStatus('error');
-          // We don't rollback anymore because it's queued offline
-          setTimeout(() => setSyncStatus('idle'), 4000);
+      if (!navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+
+      setSyncStatus('syncing');
+      try {
+        const rawInbox = localStorage.getItem('focusmoon_inbox');
+        const localInbox = rawInbox ? (rawInbox.startsWith('ENC:') ? rawInbox : JSON.parse(rawInbox)) : [];
+        const payload = {
+          stats,
+          disciplines,
+          inbox: localInbox,
+          settings: { theme, showBackgroundEffects, tabTimer }
+        };
+
+        // Sync to Firebase if logged in
+        if (user) {
+          await syncService.saveToCloud(payload);
         }
+
+        // Sync to Sheets if webhook exists
+        const webhookUrl = localStorage.getItem('focusmoon_webhook_url');
+        if (webhookUrl) {
+          await syncToSheets(payload, webhookUrl);
+        }
+
+        setSyncStatus('success');
+        setTimeout(() => setSyncStatus('idle'), 3000);
+      } catch (e) {
+        setSyncStatus('error');
+        setTimeout(() => setSyncStatus('idle'), 4000);
       }
     };
     
-    if (!isFirstLoad.current) {
-      const timeoutId = setTimeout(syncData, 1500);
-      return () => clearTimeout(timeoutId);
-    } else {
-      isFirstLoad.current = false;
-    }
-  }, [disciplines, stats]);
+    const timeoutId = setTimeout(syncData, 5000); // Debounce sync
+    return () => clearTimeout(timeoutId);
+  }, [disciplines, stats, user, theme, showBackgroundEffects, tabTimer, isHydrating, isStorageLoaded]);
 
   const cycleTheme = () => {
     const availableThemes = themes.map(t => t.id);
@@ -680,7 +799,7 @@ export default function App() {
       <nav className="2xl:hidden fixed bottom-0 w-full bg-theme-sidebar/90 backdrop-blur-md border-t border-theme-sidebar-border flex justify-around items-center p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-50">
         <MobileNavItem icon={LayoutDashboard} label="Главная" active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} actualTheme={actualTheme} index={0} />
         <MobileNavItem icon={CheckSquare} label="Дисциплины" active={activeTab === 'disciplines'} onClick={() => setActiveTab('disciplines')} actualTheme={actualTheme} index={1} />
-        <MobileNavItem icon={User} label="Профиль" active={activeTab === 'profile'} onClick={() => setActiveTab('profile')} actualTheme={actualTheme} index={2} />
+        <MobileNavItem icon={UserIcon} label="Профиль" active={activeTab === 'profile'} onClick={() => setActiveTab('profile')} actualTheme={actualTheme} index={2} />
         <MobileNavItem icon={BarChart2} label="Статистика" active={activeTab === 'statistics'} onClick={() => setActiveTab('statistics')} actualTheme={actualTheme} index={3} />
         <MobileNavItem icon={SettingsIcon} label="Настройки" active={activeTab === 'settings'} onClick={() => setActiveTab('settings')} actualTheme={actualTheme} index={4} />
       </nav>
@@ -691,8 +810,8 @@ export default function App() {
 function MobileNavItem({ icon: Icon, label, active, onClick, actualTheme, index }: any) {
   const isSpecial = ['dimoon', 'dimoon-blue', 'iman_love'].includes(actualTheme);
   const SpecialIcons = actualTheme === 'iman_love' 
-    ? [Heart, Star, User, BarChart2, SettingsIcon]
-    : [Moon, Star, User, BarChart2, SettingsIcon];
+    ? [Heart, Star, UserIcon, BarChart2, SettingsIcon]
+    : [Moon, Star, UserIcon, BarChart2, SettingsIcon];
   const ActiveIcon = isSpecial && index < 5 ? SpecialIcons[index] : Icon;
   return (
     <button

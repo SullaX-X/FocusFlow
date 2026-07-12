@@ -3,8 +3,11 @@ import { motion } from 'motion/react';
 import { ACHIEVEMENTS, RARITY_LABELS } from '../../data/achievementsData';
 import AchievementAwardModal from './AchievementAwardModal';
 import { useTheme } from '../../services/ThemeContext';
-import { User } from 'lucide-react';
+import { User as UserIcon, Cloud, CloudOff, RefreshCw, LogIn, LogOut, UserPlus, Mail, Lock, ShieldCheck } from 'lucide-react';
 import { AccessManager } from '../../services/AccessManager';
+import { auth, loginWithEmail, registerWithEmail, logout } from '../../services/firebase';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { syncService } from '../../services/SyncService';
 import confetti from '../../utils/confetti';
 
 const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?: (s: any) => void }) => {
@@ -38,6 +41,52 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
   const [promoStatus, setPromoStatus] = useState<string | null>(null);
   const [purchasingTheme, setPurchasingTheme] = useState<string | null>(null);
   const [isPremium, setIsPremium] = useState(AccessManager.isPremium());
+  
+  const [user, setUser] = useState<User | null>(null);
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'profile'>('profile');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [isAuthLoading, setIsAuthLoading] = useState(false);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      if (u) setAuthMode('profile');
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsAuthLoading(true);
+    setAuthError('');
+    try {
+      await loginWithEmail(email, password);
+    } catch (err: any) {
+      setAuthError(err.message || 'Ошибка входа');
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsAuthLoading(true);
+    setAuthError('');
+    try {
+      await registerWithEmail(email, password);
+    } catch (err: any) {
+      setAuthError(err.message || 'Ошибка регистрации');
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    setUser(null);
+  };
 
   useEffect(() => {
     const handlePremium = () => setIsPremium(true);
@@ -80,56 +129,151 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
       
       {/* Identity & Header Section */}
       <section className="relative">
-        <div className="absolute -top-24 -left-24 w-64 h-64 bg-theme-accent/5 blur-[100px] rounded-full pointer-events-none"></div>
-        <div className="flex flex-col md:flex-row items-center md:items-start gap-8 relative z-10">
-           <motion.div 
-             initial={{ scale: 0.9, opacity: 0 }}
-             animate={{ scale: 1, opacity: 1 }}
-             className="relative group"
-           >
-              <div className="absolute -inset-2 bg-gradient-to-tr from-theme-accent to-transparent rounded-full blur-md opacity-20 group-hover:opacity-40 transition duration-700"></div>
-              <div className="relative w-24 h-24 rounded-3xl bg-theme-card border border-theme-border flex items-center justify-center text-theme-accent shadow-2xl overflow-hidden">
-                 <User size={42} strokeWidth={1.5} />
-              </div>
-              <div className="absolute -bottom-1 -right-1 w-8 h-8 rounded-xl bg-theme-bg border border-theme-border flex items-center justify-center shadow-lg">
-                 <span className="material-symbols-outlined text-[16px] text-green-500">verified</span>
-              </div>
-           </motion.div>
-           
-           <div className="flex-1 text-center md:text-left space-y-2">
-              <div className="flex items-center justify-center md:justify-start gap-3">
-                {isEditingName ? (
+        {!user && authMode !== 'profile' ? (
+          <div className="glass-panel p-8 rounded-[2.5rem] border border-theme-border/50 max-w-md mx-auto space-y-6">
+            <div className="text-center space-y-2">
+              <h3 className="text-2xl font-black text-theme-text uppercase tracking-tight">
+                {authMode === 'login' ? 'С возвращением' : 'Создать аккаунт'}
+              </h3>
+              <p className="text-theme-muted text-xs font-bold uppercase tracking-widest opacity-60">
+                {authMode === 'login' ? 'Войдите для синхронизации прогресса' : 'Начните свое путешествие в облаке'}
+              </p>
+            </div>
+
+            <form className="space-y-4" onSubmit={authMode === 'login' ? handleLogin : handleRegister}>
+              <div className="space-y-1">
+                <div className="relative group">
+                  <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-theme-muted group-focus-within:text-theme-accent transition-colors">
+                    <Mail size={18} />
+                  </div>
                   <input 
-                    autoFocus
-                    className="text-3xl font-black bg-transparent border-b-2 border-theme-accent text-theme-text outline-none max-w-[300px] tracking-tight"
-                    value={tempName}
-                    onChange={(e) => setTempName(e.target.value)}
-                    onBlur={handleNameSave}
-                    onKeyDown={(e) => e.key === 'Enter' && handleNameSave()}
+                    type="email" 
+                    placeholder="Email" 
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    className="w-full bg-theme-bg/50 border border-theme-border/50 rounded-2xl pl-12 pr-4 py-3 text-theme-text outline-none focus:border-theme-accent transition-all"
                   />
-                ) : (
-                  <h2 
-                    onClick={() => setIsEditingName(true)}
-                    className="text-3xl font-black text-theme-text tracking-tighter truncate cursor-pointer hover:text-theme-accent transition-colors flex items-center gap-3 group/name"
-                  >
-                    {stats?.userName || 'Гость'}
-                    <span className="material-symbols-outlined text-lg opacity-0 group-hover/name:opacity-100 transition-all translate-x-[-10px] group-hover:translate-x-0">edit</span>
-                  </h2>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div className="relative group">
+                  <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-theme-muted group-focus-within:text-theme-accent transition-colors">
+                    <Lock size={18} />
+                  </div>
+                  <input 
+                    type="password" 
+                    placeholder="Пароль" 
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    className="w-full bg-theme-bg/50 border border-theme-border/50 rounded-2xl pl-12 pr-4 py-3 text-theme-text outline-none focus:border-theme-accent transition-all"
+                  />
+                </div>
+              </div>
+
+              {authError && <p className="text-red-500 text-[10px] font-bold uppercase text-center">{authError}</p>}
+
+              <button 
+                type="submit"
+                disabled={isAuthLoading}
+                className="w-full bg-theme-accent text-text-on-accent font-black uppercase tracking-widest py-4 rounded-2xl shadow-lg hover:bg-theme-accent/90 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
+              >
+                {isAuthLoading ? <RefreshCw className="animate-spin" size={18} /> : (authMode === 'login' ? <LogIn size={18} /> : <UserPlus size={18} />)}
+                {authMode === 'login' ? 'Войти' : 'Зарегистрироваться'}
+              </button>
+            </form>
+
+            <div className="text-center">
+              <button 
+                onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}
+                className="text-[10px] font-black uppercase tracking-widest text-theme-muted hover:text-theme-accent transition-colors"
+              >
+                {authMode === 'login' ? 'Нет аккаунта? Зарегистрируйтесь' : 'Уже есть аккаунт? Войдите'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col md:flex-row items-center md:items-start gap-8 relative z-10">
+             <motion.div 
+               initial={{ scale: 0.9, opacity: 0 }}
+               animate={{ scale: 1, opacity: 1 }}
+               className="relative group"
+             >
+                <div className="absolute -inset-2 bg-gradient-to-tr from-theme-accent to-transparent rounded-full blur-md opacity-20 group-hover:opacity-40 transition duration-700"></div>
+                <div className="relative w-24 h-24 rounded-3xl bg-theme-card border border-theme-border flex items-center justify-center text-theme-accent shadow-2xl overflow-hidden">
+                   {user?.photoURL ? (
+                     <img src={user.photoURL} alt="Avatar" className="w-full h-full object-cover" />
+                   ) : (
+                     <UserIcon size={42} strokeWidth={1.5} />
+                   )}
+                </div>
+                {user && (
+                  <div className="absolute -bottom-1 -right-1 w-8 h-8 rounded-xl bg-theme-bg border border-theme-border flex items-center justify-center shadow-lg">
+                     <span className="material-symbols-outlined text-[16px] text-green-500">verified</span>
+                  </div>
                 )}
-              </div>
-              <p className="text-theme-muted text-sm font-medium opacity-60">Senior Focus Architect • FocusFlow v2.7</p>
-              <div className="flex items-center justify-center md:justify-start gap-4 pt-2">
-                 <div className="flex items-center gap-1.5 px-3 py-1 bg-theme-card/50 border border-theme-border/50 rounded-full">
-                    <span className="w-1.5 h-1.5 bg-theme-success rounded-full shadow-[0_0_8px_rgba(34,197,94,0.6)]"></span>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-theme-text">Online</span>
-                 </div>
-                 <div className="flex items-center gap-1.5 px-3 py-1 bg-theme-accent/10 border border-theme-accent/20 rounded-full">
-                    <span className="material-symbols-outlined text-[12px] text-theme-accent">star</span>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-theme-accent">Premium Mode</span>
-                 </div>
-              </div>
-           </div>
-        </div>
+             </motion.div>
+             
+             <div className="flex-1 text-center md:text-left space-y-2">
+                <div className="flex items-center justify-center md:justify-start gap-3">
+                  {isEditingName ? (
+                    <input 
+                      autoFocus
+                      className="text-3xl font-black bg-transparent border-b-2 border-theme-accent text-theme-text outline-none max-w-[300px] tracking-tight"
+                      value={tempName}
+                      onChange={(e) => setTempName(e.target.value)}
+                      onBlur={handleNameSave}
+                      onKeyDown={(e) => e.key === 'Enter' && handleNameSave()}
+                    />
+                  ) : (
+                    <h2 
+                      onClick={() => setIsEditingName(true)}
+                      className="text-3xl font-black text-theme-text tracking-tighter truncate cursor-pointer hover:text-theme-accent transition-colors flex items-center gap-3 group/name"
+                    >
+                      {user?.displayName || stats?.userName || 'Гость'}
+                      <span className="material-symbols-outlined text-lg opacity-0 group-hover/name:opacity-100 transition-all translate-x-[-10px] group-hover:translate-x-0">edit</span>
+                    </h2>
+                  )}
+                </div>
+                <p className="text-theme-muted text-sm font-medium opacity-60">
+                  {user ? user.email : 'Senior Focus Architect • FocusFlow v2.7'}
+                </p>
+                <div className="flex items-center justify-center md:justify-start gap-4 pt-2">
+                   <div className="flex items-center gap-1.5 px-3 py-1 bg-theme-card/50 border border-theme-border/50 rounded-full">
+                      <span className={`w-1.5 h-1.5 rounded-full shadow-[0_0_8px_rgba(34,197,94,0.6)] ${user ? 'bg-theme-success' : 'bg-orange-500'}`}></span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-theme-text">
+                        {user ? 'Cloud Synced' : 'Local Mode'}
+                      </span>
+                   </div>
+                   {isPremium && (
+                     <div className="flex items-center gap-1.5 px-3 py-1 bg-theme-accent/10 border border-theme-accent/20 rounded-full">
+                        <span className="material-symbols-outlined text-[12px] text-theme-accent">star</span>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-theme-accent">Premium Mode</span>
+                     </div>
+                   )}
+                   {user && (
+                     <button 
+                      onClick={handleLogout}
+                      className="flex items-center gap-1.5 px-3 py-1 bg-red-500/10 border border-red-500/20 rounded-full hover:bg-red-500/20 transition-colors"
+                     >
+                        <LogOut size={12} className="text-red-500" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-red-500">Выйти</span>
+                     </button>
+                   )}
+                   {!user && (
+                     <button 
+                      onClick={() => setAuthMode('login')}
+                      className="flex items-center gap-1.5 px-3 py-1 bg-theme-accent/10 border border-theme-accent/20 rounded-full hover:bg-theme-accent/20 transition-colors"
+                     >
+                        <Cloud size={12} className="text-theme-accent" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-theme-accent">Синхронизация</span>
+                     </button>
+                   )}
+                </div>
+             </div>
+          </div>
+        )}
       </section>
 
       
