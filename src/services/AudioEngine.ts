@@ -104,8 +104,13 @@ export class AudioEngine {
     if (options?.type === 'file' && options?.url) {
       const baseUrl = import.meta.env.BASE_URL || '/';
       const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+      
       let encodedUrl = options.url.split('/').map(part => encodeURIComponent(decodeURIComponent(part))).join('/');
-      const url = normalizedBase + encodedUrl;
+      
+      // Ensure the URL is correctly formed
+      let url = normalizedBase + encodedUrl;
+      // Handle potential double dots if any
+      url = url.replace(/([^:])\/\//g, '$1/');
       
       if (!this.ctx) return;
       
