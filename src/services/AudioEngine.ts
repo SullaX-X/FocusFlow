@@ -102,33 +102,18 @@ export class AudioEngine {
     this.checkState();
 
     if (options?.type === 'file' && options?.url) {
-      const baseUrl = import.meta.env.BASE_URL || '/';
-      const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-      
-      let sourcePath = options.url;
-      if (sourcePath.startsWith('/')) sourcePath = sourcePath.substring(1);
-      
-      const url = (normalizedBase + sourcePath).split('/').map(part => {
-        if (part.includes(':')) return part;
-        return encodeURIComponent(decodeURIComponent(part));
-      }).join('/').replace(/\/+/g, '/').replace(':/', '://');
-      
+      const url = options.url;
       if (!this.ctx) return;
       
       localNode.stopFn = () => { isPlaying = false; };
       
-      console.log(`[AudioEngine] Loading: ${url}`);
+      console.log(`[AudioEngine] Loading file: ${url}`);
       
       fetch(url)
         .then(response => {
           if (!response.ok) {
             console.error(`[AudioEngine] HTTP ${response.status} for ${url}`);
             throw new Error("Fetch failed: " + response.status);
-          }
-          const contentType = response.headers.get("content-type");
-          if (contentType && contentType.includes("text/html")) {
-            console.error(`[AudioEngine] Got HTML instead of audio from ${url}`);
-            throw new Error("Received HTML instead of audio");
           }
           return response.arrayBuffer();
         })
