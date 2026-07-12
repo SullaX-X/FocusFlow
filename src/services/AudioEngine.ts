@@ -102,7 +102,14 @@ export class AudioEngine {
     this.checkState();
 
     if (options?.type === 'file' && options?.url) {
-      const url = options.url;
+      const baseUrl = import.meta.env.BASE_URL || '/';
+      const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+      
+      let sourcePath = options.url;
+      if (sourcePath.startsWith('/')) sourcePath = sourcePath.substring(1);
+      
+      const url = normalizedBase + sourcePath;
+      
       if (!this.ctx) return;
       
       localNode.stopFn = () => { isPlaying = false; };
