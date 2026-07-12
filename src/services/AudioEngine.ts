@@ -105,23 +105,29 @@ export class AudioEngine {
       const baseUrl = import.meta.env.BASE_URL || '/';
       const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
       
-      let cleanSourceUrl = options.url.startsWith('/') ? options.url.substring(1) : options.url;
-      let encodedUrl = cleanSourceUrl.split('/').map(part => encodeURIComponent(decodeURIComponent(part))).join('/');
+      let sourcePath = options.url;
+      if (sourcePath.startsWith('/')) sourcePath = sourcePath.substring(1);
       
-      // Ensure the URL is correctly formed
-      let url = normalizedBase + encodedUrl;
-      // Handle potential double dots if any
-      url = url.replace(/([^:])\/\//g, '$1/');
+      const url = (normalizedBase + sourcePath).split('/').map(part => {
+        if (part.includes(':')) return part;
+        return encodeURIComponent(decodeURIComponent(part));
+      }).join('/').replace(/\/+/g, '/').replace(':/', '://');
       
       if (!this.ctx) return;
       
       localNode.stopFn = () => { isPlaying = false; };
       
-      fetch(url, { credentials: 'include' })
+      console.log(`[AudioEngine] Loading: ${url}`);
+      
+      fetch(url)
         .then(response => {
-          if (!response.ok) throw new Error("Fetch failed: " + response.status);
+          if (!response.ok) {
+            console.error(`[AudioEngine] HTTP ${response.status} for ${url}`);
+            throw new Error("Fetch failed: " + response.status);
+          }
           const contentType = response.headers.get("content-type");
           if (contentType && contentType.includes("text/html")) {
+            console.error(`[AudioEngine] Got HTML instead of audio from ${url}`);
             throw new Error("Received HTML instead of audio");
           }
           return response.arrayBuffer();
