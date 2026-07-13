@@ -348,7 +348,7 @@ export default function Disciplines({ disciplines, toggleDay, addDiscipline, del
         </div>
       </div>
 
-      <div className={viewMode === 'grid' ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-8" : "space-y-6"}>
+      <div className={viewMode === 'grid' ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-8" : "flex flex-col border border-theme-border/20 rounded-2xl bg-theme-bg overflow-hidden"}>
         <AnimatePresence mode="popLayout">
           {filteredDisciplines.map((d: Discipline) => {
             const { completed, total } = getDisciplineProgress(d);

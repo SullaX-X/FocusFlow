@@ -102,23 +102,27 @@ export class AudioEngine {
     this.checkState();
 
     if (options?.type === 'file' && options?.url) {
-      // Resolve path relative to the application's base URL (important for GitHub Pages)
-      const base = import.meta.env.BASE_URL || '/';
-      const path = options.url.startsWith('/') ? options.url.slice(1) : options.url;
-      const finalPath = base + (base.endsWith('/') ? '' : '/') + path;
-      const url = new URL(finalPath, window.location.origin).href;
+      let url = options.url;
+      if (url.startsWith('/')) {
+        const base = import.meta.env.BASE_URL || '/';
+        url = base + (base.endsWith('/') ? '' : '/') + url.slice(1);
+      }
       
       if (!this.ctx) return;
       
       localNode.stopFn = () => { isPlaying = false; };
       
-      console.log(`[AudioEngine] Fetching audio from: ${url}`);
+      // Bypassing SW cache to prevent "Failed to fetch" on precached mp3s
+      // The browser's normal HTTP cache can still work if it isn't blocked by the SW
+      const encodedUrl = encodeURI(url);
+      const fetchUrl = encodedUrl + '?t=' + Date.now();
       
-      fetch(url)
+      console.log(`[AudioEngine] Fetching audio from: ${fetchUrl}`);
+      
+      fetch(fetchUrl)
         .then(response => {
           if (!response.ok) {
-            console.error(`[AudioEngine] HTTP ${response.status} for ${url}`);
-            throw new Error("Fetch failed: " + response.status);
+            throw new Error(`HTTP ${response.status} for ${url}`);
           }
           return response.arrayBuffer();
         })
@@ -133,10 +137,10 @@ export class AudioEngine {
           bufferSource.buffer = audioBuffer;
           bufferSource.loop = true;
           
-          // Connect to the gainNode created above (which has the ramp-up)
           bufferSource.connect(gainNode);
-          
           bufferSource.start();
+          
+          console.log(`[AudioEngine] Successfully started playing file: ${url}`);
           
           localNode.source = bufferSource;
           localNode.stopFn = () => {
@@ -149,7 +153,33 @@ export class AudioEngine {
           };
         })
         .catch(e => {
-          console.error("[AudioEngine] Failed to fetch or decode audio file:", url, e);
+          console.error(`[AudioEngine] Failed to fetch or decode audio file: ${url}`, e);
+          console.log(`[AudioEngine] Attempting fallback to HTMLAudioElement for: ${url}`);
+          
+          if (!isPlaying || !this.ctx) return;
+
+          const audioEl = new Audio();
+          audioEl.src = fetchUrl;
+          audioEl.loop = true;
+          audioEl.crossOrigin = "anonymous";
+          
+          const mediaSource = this.ctx.createMediaElementSource(audioEl);
+          mediaSource.connect(gainNode);
+          
+          audioEl.play().then(() => {
+            console.log(`[AudioEngine] Successfully started playing via HTMLAudioElement: ${url}`);
+          }).catch(err => {
+             console.error(`[AudioEngine] Fallback also failed for: ${url}`, err);
+          });
+
+          localNode.audioEl = audioEl;
+          localNode.source = null; // We use audioEl instead
+          localNode.stopFn = () => {
+            isPlaying = false;
+            AudioEngine.safeStopAndCleanup(audioEl);
+            mediaSource.disconnect();
+            gainNode.disconnect();
+          };
         });
         
       return;

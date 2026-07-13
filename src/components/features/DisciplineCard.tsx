@@ -231,55 +231,92 @@ export default function DisciplineCard({
   }
 
   // LIST VIEW - Compact density
+  const last7Days = [...Array(7)].map((_, i) => {
+    const date = new Date();
+    date.setDate(date.getDate() - (6 - i));
+    const dateStr = formatDate(date);
+    const hasActivity = discipline.history && discipline.history[dateStr];
+    
+    // Day of week letter (M, T, W, T, F, S, S)
+    const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S']; // JS getDay() is 0 for Sunday
+    const dayLetter = dayNames[date.getDay()];
+    
+    return { date: dateStr, active: !!hasActivity, dayLetter };
+  });
+
   return (
     <motion.div
       layout
-      initial={{ opacity: 0, x: -20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 20 }}
-      className={`glass-panel rounded-2xl border-[0.5px] transition-all duration-300 overflow-hidden relative backdrop-blur-md group ${
-        !isCollapsed ? 'border-theme-accent/40 bg-theme-card shadow-lg' : 'border-theme-border/30 hover:bg-theme-card/40'
-      }`}
+      initial={{ opacity: 0, y: -10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 10 }}
+      className={`border-b border-theme-border/20 last:border-b-0 transition-all duration-300 relative group bg-transparent hover:bg-theme-border/5`}
     >
       <div 
-        className="px-4 py-2.5 flex items-center gap-4 cursor-pointer"
+        className="px-6 py-5 flex flex-col md:flex-row md:items-center gap-4 cursor-pointer"
         onClick={onToggleCollapse}
       >
-        <div 
-          className="w-8.5 h-8.5 rounded-xl flex items-center justify-center shrink-0 border-[0.5px] transition-all duration-300"
-          style={{ 
-            backgroundColor: `${discipline.color}15`,
-            borderColor: `${discipline.color}30`,
-            color: discipline.color,
-          }}
-        >
-          <span className="material-symbols-outlined text-lg">{discipline.icon}</span>
+        <div className="flex flex-1 items-center gap-4 min-w-0">
+          <div 
+            className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-all duration-300"
+            style={{ 
+              backgroundColor: `${discipline.color}15`,
+              color: discipline.color,
+            }}
+          >
+            <span className="material-symbols-outlined text-2xl">{discipline.icon}</span>
+          </div>
+
+          <div className="flex-1 min-w-0">
+            <h3 className="text-lg font-bold text-theme-text truncate">{discipline.name}</h3>
+            <span className="text-sm text-theme-muted truncate block">{discipline.description || 'No description'}</span>
+          </div>
         </div>
 
-        <div className="flex-1 min-w-0 flex items-center gap-4">
-          <div className="flex-1 min-w-0">
-            <h3 className="text-sm font-display font-black text-theme-text uppercase tracking-tight truncate">{discipline.name}</h3>
-            <span className="text-[9px] font-mono font-black text-theme-muted uppercase opacity-40">{streak}d streak</span>
+        <div className="flex items-center gap-8 md:gap-12 pl-16 md:pl-0">
+          <div className="flex items-center gap-2 w-24">
+            <span className={`material-symbols-outlined text-[20px] ${streak > 0 ? 'text-green-600 dark:text-green-500' : 'text-theme-muted'}`}>
+              local_fire_department
+            </span>
+            <div className="flex items-baseline gap-1">
+              <span className={`text-xl font-bold ${streak > 0 ? 'text-theme-text' : 'text-theme-muted'}`}>{streak}</span>
+              <span className="text-sm text-theme-muted">days</span>
+            </div>
+          </div>
+
+          <div className="hidden sm:flex items-center gap-1.5">
+            {last7Days.map((day, i) => (
+              <div key={i} className="flex flex-col items-center gap-1.5">
+                <span className={`text-[10px] font-bold ${day.active ? 'text-theme-accent' : 'text-theme-muted opacity-50'}`}>
+                  {day.dayLetter}
+                </span>
+                <div 
+                  className={`w-5 h-5 rounded flex items-center justify-center transition-all ${
+                    day.active 
+                      ? 'bg-theme-accent text-text-on-accent border border-theme-accent' 
+                      : 'border border-theme-muted/30 bg-transparent'
+                  }`}
+                >
+                  {day.active && <span className="material-symbols-outlined text-[14px]">check</span>}
+                </div>
+              </div>
+            ))}
           </div>
           
-          <div className="hidden sm:flex items-center gap-3 w-28">
-             <div className="flex-1 h-1 bg-theme-bg/50 rounded-full overflow-hidden">
-                <motion.div 
-                  initial={{ width: 0 }}
-                  animate={{ width: `${percentage}%` }}
-                  className="h-full rounded-full"
-                  style={{ backgroundColor: discipline.color || 'var(--color-theme-accent)' }}
-                />
-             </div>
-             <span className="text-[10px] font-mono font-black text-theme-accent w-8 text-right">{Math.round(percentage)}%</span>
+          <div className="flex items-center gap-3">
+             <button 
+              onClick={(e) => { e.stopPropagation(); onEdit(); }}
+              className="text-theme-muted hover:text-theme-text transition-colors p-1"
+             >
+               <Edit2 className="w-5 h-5" />
+             </button>
+             <button 
+              onClick={(e) => { e.stopPropagation(); onDelete(); }}
+              className="text-theme-muted hover:text-red-500 transition-colors p-1"
+             >
+               <Trash2 className="w-5 h-5" />
+             </button>
           </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-           <ActionButtons className="flex opacity-100" />
-           <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${!isCollapsed ? 'bg-theme-accent text-text-on-accent' : 'text-theme-muted bg-theme-bg/30'}`}>
-              <ChevronDown className={`w-4 h-4 transition-transform duration-500 ${!isCollapsed ? 'rotate-180' : ''}`} />
-           </div>
         </div>
       </div>
 
@@ -289,10 +326,10 @@ export default function DisciplineCard({
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
-            className="overflow-hidden border-t border-theme-border/10 bg-theme-bg/5"
+            transition={{ duration: 0.3 }}
+            className="overflow-hidden bg-theme-bg/5"
           >
-            <div className="p-3.5 space-y-3">
+            <div className="px-4 py-4 md:pl-20 border-t border-theme-border/10 space-y-3">
               {children}
             </div>
           </motion.div>
@@ -300,5 +337,4 @@ export default function DisciplineCard({
       </AnimatePresence>
     </motion.div>
   );
-
 }

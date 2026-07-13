@@ -38,7 +38,6 @@ export const sounds: SoundOption[] = [
   { id: 'nightingale', name: 'Соловей', type: 'file', url: '/assets/audio/Nightingale.mp3', category: 'Природа', dustRequired: 800 },
   { id: 'birds_mountain', name: 'Песни птиц в горах', type: 'file', url: '/assets/audio/Bird songs in the mountains.mp3', category: 'Природа', dustRequired: 1000 },
   { id: 'cuckoo', name: 'Кукушка', type: 'file', url: '/assets/audio/cuckoo.mp3', category: 'Природа', dustRequired: 1500 },
-
   { id: 'minecraft', name: 'Minecraft (Генеративная)', type: 'synth', category: 'Музыка', dustRequired: 500 },
   { id: 'river_piano', name: 'Река и фортепиано', type: 'synth', category: 'Музыка', dustRequired: 1200 },
   { id: 'sea_piano_flute', name: 'Море, фортепиано и флейта', type: 'synth', category: 'Музыка', dustRequired: 2000 },
