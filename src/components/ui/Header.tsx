@@ -10,7 +10,7 @@ interface HeaderProps {
   className?: string;
 }
 
-export default function Header({ syncStatus, stats, setShowChangelog, className = "" }: HeaderProps) {
+function Header({ syncStatus, stats, setShowChangelog, className = "" }: HeaderProps) {
   return (
     <header className={`flex items-center justify-between gap-4 w-full shrink-0 ${className}`}>
       <div className="flex items-center min-w-0">
@@ -56,3 +56,5 @@ export default function Header({ syncStatus, stats, setShowChangelog, className 
     </header>
   );
 }
+
+export default Header;

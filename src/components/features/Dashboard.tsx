@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Discipline, Task } from '../../types';
 import { calculateStreak, calculateGlobalStreak, formatDate, getPast7Days } from '../../types';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { AddDisciplineModal } from './Disciplines';
 import { useTheme } from '../../services/ThemeContext';
 
@@ -301,7 +301,7 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
           <div className="glass-panel p-6 rounded-2xl col-span-full text-theme-muted">Нет дисциплин. Перейдите на вкладку «Дисциплины», чтобы добавить новую.</div>
         ) : (
           disciplines.map((d: Discipline, idx: number) => {
-            const isDone = !!d.history[today];
+            const isDone = !!(d.history && d.history[today]);
             const { completed, total } = getDisciplineProgress(d);
             const percentage = total > 0 ? (completed / total) * 100 : 0;
             const isExpanded = expandedIds.has(d.id);
@@ -309,11 +309,12 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
             if (viewMode === 'list') {
               return (
                 <motion.div 
+                  layout
                   key={d.id}
                   initial={{ opacity: 0, x: -10 }}
                   animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: idx * 0.03 }}
-                  className={`glass-panel rounded-xl flex flex-col transition-all border border-theme-border/50 group overflow-hidden ${isDone ? 'opacity-60' : 'hover:border-theme-accent/30'}`}
+                  transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
+                  className={`rounded-xl flex flex-col transition-all border border-theme-border/50 group overflow-hidden ${isDone ? 'opacity-60 bg-theme-card/50' : 'bg-theme-card hover:border-theme-accent/30'} ${isExpanded ? 'ring-1 ring-theme-accent/30 shadow-md' : ''}`}
                 >
                   <div className="flex items-center gap-3 p-3 cursor-pointer" onClick={(e) => toggleExpand(d.id, e)}>
                     <button 
@@ -331,60 +332,110 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
                         <span className="text-[9px] text-theme-muted uppercase font-bold tracking-widest">{isDone ? 'Завершено' : 'В процессе'}</span>
                         <div className="flex items-center gap-1">
                           <span className="material-symbols-outlined text-theme-accent text-[10px]" style={{fontVariationSettings: "'FILL' 1"}}>local_fire_department</span>
-                          <span className="text-[10px] font-bold text-theme-muted">{calculateStreak(d.history)}</span>
+                          <span className="text-[10px] font-bold text-theme-muted">{calculateStreak(d.history || {})}</span>
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
-                      <div className="hidden sm:flex flex-col items-end mr-2">
-                        <span className="text-[10px] font-bold text-theme-text">{Math.round(percentage)}%</span>
-                        <div className="w-16 h-1 bg-theme-bg rounded-full overflow-hidden mt-1">
-                          <div className="h-full bg-theme-accent" style={{ width: `${percentage}%` }}></div>
-                        </div>
+                      <div className="hidden sm:flex items-center gap-1.5 mr-2">
+                        {past7Days.map((dateStr, i) => {
+                          const [yyyy, mm, dd] = dateStr.split("-").map(Number);
+const date = new Date(yyyy, mm - 1, dd);
+                          const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+                          const dayLetter = dayNames[date.getDay()];
+                          const active = !!(d.history && d.history[dateStr]);
+                          return (
+                            <div key={i} className="flex flex-col items-center gap-1.5">
+                              <span className={`text-[10px] font-bold ${active ? 'text-theme-accent' : 'text-theme-muted opacity-50'}`}>
+                                {dayLetter}
+                              </span>
+                              <div 
+                                className={`w-5 h-5 rounded flex items-center justify-center transition-all ${
+                                  active 
+                                    ? 'bg-theme-accent text-text-on-accent border border-theme-accent' 
+                                    : 'bg-theme-bg/50 border border-theme-border/50'
+                                }`}
+                              >
+                                {active && <div className="w-1.5 h-1.5 rounded-full bg-current" />}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                       <span className="material-symbols-outlined text-theme-muted text-[18px] transition-transform" style={{ transform: isExpanded ? 'rotate(180deg)' : 'none' }}>expand_more</span>
                     </div>
                   </div>
 
-                  {isExpanded && (
-                    <motion.div 
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      className="overflow-hidden bg-theme-bg/20 border-t border-theme-border/30"
-                    >
-                      <div className="p-4 space-y-4">
-                        <div className="grid grid-cols-2 gap-4">
-                          <div className="p-3 bg-theme-card/50 rounded-xl border border-theme-border/50">
-                            <p className="text-[9px] text-theme-muted uppercase font-bold tracking-wider mb-1">Прогресс</p>
-                            <p className="text-lg font-bold text-theme-text">{completed} / {total}</p>
+                  <AnimatePresence initial={false}>
+                    {isExpanded && (
+                      <motion.div 
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.3, ease: 'easeInOut' }}
+                        className="overflow-hidden bg-theme-bg/20 border-t border-theme-border/30"
+                      >
+                        <div className="p-4 space-y-4">
+                          <div className="grid grid-cols-2 gap-4">
+                            <div className="p-3 bg-theme-card/50 rounded-xl border border-theme-border/50">
+                              <p className="text-[9px] text-theme-muted uppercase font-bold tracking-wider mb-1">Прогресс</p>
+                              <p className="text-lg font-bold text-theme-text">{completed} / {total}</p>
+                            </div>
+                            <div className="p-3 bg-theme-card/50 rounded-xl border border-theme-border/50">
+                              <p className="text-[9px] text-theme-muted uppercase font-bold tracking-wider mb-1">Фокус сегодня</p>
+                              <p className="text-lg font-bold text-theme-text">{(d.history ? d.history[today] : undefined) || 0} мин</p>
+                            </div>
                           </div>
-                          <div className="p-3 bg-theme-card/50 rounded-xl border border-theme-border/50">
-                            <p className="text-[9px] text-theme-muted uppercase font-bold tracking-wider mb-1">Фокус сегодня</p>
-                            <p className="text-lg font-bold text-theme-text">{d.history[today] || 0} мин</p>
+                          <div className="space-y-1.5 mt-2">
+                            <p className="text-[9px] text-theme-muted font-bold uppercase tracking-wider">История (7 дней)</p>
+                            <div className="flex gap-1 justify-between">
+                              {past7Days.map((dateStr, i) => {
+                                const [yyyy, mm, dd] = dateStr.split("-").map(Number);
+const date = new Date(yyyy, mm - 1, dd);
+                                const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+                                const dayLetter = dayNames[date.getDay()];
+                                const active = !!(d.history && d.history[dateStr]);
+                                const isToday = dateStr === today;
+                                const isFuture = dateStr > today;
+                                return (
+                                  <div key={i} className="flex flex-col items-center gap-1">
+                                    <span className={`text-[8px] font-bold ${active ? 'text-theme-accent' : isFuture ? 'text-theme-muted opacity-30' : 'text-theme-muted opacity-70'}`}>
+                                      {dayLetter}
+                                    </span>
+                                    <div 
+                                      className={`w-6 h-6 rounded-md flex items-center justify-center transition-all ${
+                                        isFuture 
+                                          ? 'bg-theme-bg/20 border border-transparent opacity-10' 
+                                          : active 
+                                            ? 'bg-theme-accent text-text-on-accent border border-theme-accent shadow-sm' 
+                                            : isToday 
+                                              ? 'bg-theme-accent/10 border border-theme-accent/30 animate-pulse' 
+                                              : 'bg-theme-bg/50 border border-theme-border opacity-30'
+                                      }`}
+                                    >
+                                      {active && <div className="w-1.5 h-1.5 rounded-full bg-current" />}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </div>
                         </div>
-                        <div className="space-y-1.5">
-                          <p className="text-[9px] text-theme-muted font-bold uppercase tracking-wider">История (7 дней)</p>
-                          <div className="flex gap-1 justify-between h-5">
-                            {past7Days.slice().reverse().map((date) => (
-                              <div key={date} className={`flex-1 rounded-sm border transition-all ${date > today ? 'bg-theme-bg/20 border-transparent opacity-20' : d.history[date] ? 'bg-theme-accent border-theme-accent shadow-sm' : 'bg-theme-bg/50 border-theme-border opacity-30'}`}></div>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </motion.div>
               );
             }
 
             return (
               <motion.div 
+                layout
                 key={d.id}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: idx * 0.05 }}
-                className={`glass-panel rounded-2xl flex flex-col transition-all group border border-theme-border/50 overflow-hidden ${isDone ? 'opacity-60' : 'hover:border-theme-accent/30 hover:shadow-xl'}`}
+                transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
+                className={`rounded-2xl flex flex-col transition-all duration-300 group border overflow-hidden cursor-pointer ${isDone ? 'opacity-60 bg-theme-card/50 border-theme-border/30' : 'bg-theme-card border-theme-border/50 shadow-sm hover:shadow-md hover:border-theme-border/80'} ${isExpanded ? 'ring-1 ring-theme-accent/30 shadow-xl z-10' : ''}`}
                 onClick={(e) => toggleExpand(d.id, e)}
               >
                 <div className="p-5 flex flex-col gap-4">
@@ -398,7 +449,7 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
                         <div className="flex items-center gap-2 mt-0.5">
                           <div className="flex items-center gap-1 bg-theme-accent/10 px-1.5 py-0.5 rounded text-theme-accent">
                              <span className="material-symbols-outlined text-[10px]" style={{fontVariationSettings: "'FILL' 1"}}>local_fire_department</span>
-                             <span className="text-[10px] font-bold">{calculateStreak(d.history)}</span>
+                             <span className="text-[10px] font-bold">{calculateStreak(d.history || {})}</span>
                           </div>
                           <span className="text-[10px] text-theme-muted font-bold uppercase tracking-widest">{isDone ? '✓ Готово' : '● В деле'}</span>
                         </div>
@@ -423,12 +474,15 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
                   </div>
                 </div>
 
-                {isExpanded && (
-                  <motion.div 
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    className="overflow-hidden border-t border-theme-border/30 bg-theme-bg/10"
-                  >
+                <AnimatePresence initial={false}>
+                  {isExpanded && (
+                    <motion.div 
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.3, ease: 'easeInOut' }}
+                      className="overflow-hidden border-t border-theme-border/30 bg-theme-bg/10"
+                    >
                     <div className="p-5 pt-2 space-y-5">
                       <div className="flex items-center justify-between">
                         <div>
@@ -438,15 +492,36 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
                         <MiniCircularProgress percentage={percentage} color={d.color || 'var(--color-theme-accent)'} />
                       </div>
 
-                      <div className="space-y-2">
+                      <div className="space-y-2 mt-2">
                         <p className="text-theme-muted text-[10px] font-bold uppercase tracking-wider">История активности</p>
-                        <div className="flex gap-1.5 justify-between h-6">
-                          {past7Days.slice().reverse().map((date) => {
-                            const doneDay = !!d.history[date];
-                            const isToday = date === today;
-                            const isFuture = date > today;
+                        <div className="flex gap-1 justify-between">
+                          {past7Days.map((dateStr, i) => {
+                            const [yyyy, mm, dd] = dateStr.split("-").map(Number);
+const date = new Date(yyyy, mm - 1, dd);
+                            const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+                            const dayLetter = dayNames[date.getDay()];
+                            const active = !!(d.history && d.history[dateStr]);
+                            const isToday = dateStr === today;
+                            const isFuture = dateStr > today;
                             return (
-                              <div key={date} className={`flex-1 rounded-md border transition-all ${isFuture ? 'bg-theme-bg/20 border-transparent opacity-10' : doneDay ? 'bg-theme-accent border-theme-accent shadow-sm' : isToday ? 'bg-theme-accent/10 border-theme-accent/30 animate-pulse' : 'bg-theme-bg/50 border-theme-border opacity-20'}`}></div>
+                              <div key={i} className="flex flex-col items-center gap-1.5">
+                                <span className={`text-[9px] font-bold ${active ? 'text-theme-accent' : isFuture ? 'text-theme-muted opacity-30' : 'text-theme-muted opacity-70'}`}>
+                                  {dayLetter}
+                                </span>
+                                <div 
+                                  className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-all ${
+                                    isFuture 
+                                      ? 'bg-theme-bg/20 border border-transparent opacity-10' 
+                                      : active 
+                                        ? 'bg-theme-accent text-text-on-accent border border-theme-accent shadow-sm' 
+                                        : isToday 
+                                          ? 'bg-theme-accent/10 border border-theme-accent/30 animate-pulse' 
+                                          : 'bg-theme-bg/50 border border-theme-border opacity-30'
+                                  }`}
+                                >
+                                  {active && <div className="w-2 h-2 rounded-full bg-current" />}
+                                </div>
+                              </div>
                             );
                           })}
                         </div>
@@ -454,6 +529,7 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
                     </div>
                   </motion.div>
                 )}
+                </AnimatePresence>
               </motion.div>
             );
           })
@@ -480,3 +556,5 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
 });
 
 export default Dashboard;
+
+

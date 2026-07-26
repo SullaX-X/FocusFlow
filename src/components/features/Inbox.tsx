@@ -10,7 +10,7 @@ import { encryptText, decryptText } from '../../utils/crypto';
 
 import { useVirtualizer } from '@tanstack/react-virtual';
 
-export default function Inbox({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+const Inbox = React.memo(function Inbox({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const { actualTheme } = useTheme();
   const [items, setItems] = useState<InboxItem[]>([]);
   const [text, setText] = useState('');
@@ -250,5 +250,6 @@ export default function Inbox({ isOpen, onClose }: { isOpen: boolean; onClose: (
       )}
     </AnimatePresence>
   );
-}
+});
 
+export default Inbox;

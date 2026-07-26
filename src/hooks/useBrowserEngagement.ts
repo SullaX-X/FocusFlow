@@ -81,9 +81,9 @@ export function useBrowserEngagement({ isActive = false, minutes = 0, seconds = 
     const handleVisibilityChange = () => {
       if (document.hidden) {
         if (isActive) {
-          document.title = `(${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}) FocusFlow`;
+          document.title = `(${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}) Focus Moon`;
         } else {
-          document.title = "Вернись к фокусу! | FocusFlow";
+          document.title = "Вернись к фокусу! | Focus Moon";
         }
         updateFavicon(true);
       } else {
@@ -97,9 +97,9 @@ export function useBrowserEngagement({ isActive = false, minutes = 0, seconds = 
     // Update title immediately if hidden
     if (document.hidden) {
       if (isActive) {
-        document.title = `(${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}) FocusFlow`;
+        document.title = `(${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}) Focus Moon`;
       } else {
-        document.title = "Вернись к фокусу! | FocusFlow";
+        document.title = "Вернись к фокусу! | Focus Moon";
       }
       updateFavicon(true);
     } else {

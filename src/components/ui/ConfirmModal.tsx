@@ -10,7 +10,7 @@ interface Props {
   hideCancel?: boolean;
 }
 
-export default function ConfirmModal({ title, message, onConfirm, onCancel, confirmText = "Подтвердить", cancelText = "Отмена", hideCancel = false }: Props) {
+function ConfirmModal({ title, message, onConfirm, onCancel, confirmText = "Подтвердить", cancelText = "Отмена", hideCancel = false }: Props) {
   return (
     <div id="confirm-modal" className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[1500] flex items-center justify-center p-4">
       <motion.div 
@@ -42,3 +42,5 @@ export default function ConfirmModal({ title, message, onConfirm, onCancel, conf
     </div>
   );
 }
+
+export default ConfirmModal;

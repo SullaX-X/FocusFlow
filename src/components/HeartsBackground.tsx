@@ -14,7 +14,7 @@ interface Heart {
   oscillationSpeed: number;
 }
 
-export default function HeartsBackground() {
+function HeartsBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hearts = useRef<Heart[]>([]);
   const animationRef = useRef<number>(null);
@@ -118,3 +118,5 @@ export default function HeartsBackground() {
     />
   );
 }
+
+export default HeartsBackground;

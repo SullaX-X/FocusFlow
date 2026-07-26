@@ -5,7 +5,7 @@ import { Discipline, Task } from '../../types';
 import { useTheme } from '../../services/ThemeContext';
 import { AccessManager } from '../../services/AccessManager';
 
-export default function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, initialMode = 'root', stats = {} }: { isOpen: boolean; onClose: () => void, disciplines: Discipline[], onQuickFocus: () => void, initialMode?: 'root' | 'themes', stats?: any }) {
+function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, initialMode = 'root', stats = {} }: { isOpen: boolean; onClose: () => void, disciplines: Discipline[], onQuickFocus: () => void, initialMode?: 'root' | 'themes', stats?: any }) {
   const [query, setQuery] = useState('');
   const [suggestion, setSuggestion] = useState('');
   const [mode, setMode] = useState<'root' | 'themes'>(initialMode);
@@ -439,3 +439,4 @@ export default function CommandPalette({ isOpen, onClose, disciplines, onQuickFo
   );
 }
 
+export default CommandPalette;

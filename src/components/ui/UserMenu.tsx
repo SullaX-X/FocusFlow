@@ -4,7 +4,7 @@ import { AccessManager } from '../../services/AccessManager';
 import { auth } from '../../services/firebase';
 import { onAuthStateChanged, User, signOut, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 
-export default function UserMenu({ className = "relative z-[60]", stats }: { className?: string, stats?: any }) {
+function UserMenu({ className = "relative z-[60]", stats }: { className?: string, stats?: any }) {
   const [isOpen, setIsOpen] = useState(false);
   const [showThemes, setShowThemes] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -181,7 +181,7 @@ export default function UserMenu({ className = "relative z-[60]", stats }: { cla
                       )}
                     </div>
                     <span className="flex-1">{t.name}</span>
-                    {t.dustRequired && (
+                    {t.dustRequired && isLocked && (
                       <span className="text-[9px] font-bold opacity-60 shrink-0">{t.dustRequired} ✨</span>
                     )}
                   </button>
@@ -200,3 +200,5 @@ export default function UserMenu({ className = "relative z-[60]", stats }: { cla
     </div>
   );
 }
+
+export default UserMenu;

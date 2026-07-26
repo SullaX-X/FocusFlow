@@ -18,7 +18,7 @@ interface Props {
   key?: string | number;
 }
 
-export default function DisciplineCard({
+function DisciplineCard({
   discipline,
   viewMode,
   isCollapsed,
@@ -128,8 +128,9 @@ export default function DisciplineCard({
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className={`glass-panel rounded-3xl flex flex-col transition-all duration-300 border-[0.5px] border-theme-border/30 overflow-hidden relative backdrop-blur-md group ${
-          !isCollapsed ? 'ring-1 ring-theme-accent/30 bg-theme-card shadow-2xl' : 'hover:bg-theme-card/40'
+        transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
+        className={`rounded-3xl flex flex-col transition-all duration-300 border border-theme-border/50 overflow-hidden relative group ${
+          !isCollapsed ? 'ring-1 ring-theme-accent/30 bg-theme-card shadow-2xl z-10' : 'bg-theme-card shadow-sm hover:shadow-md hover:border-theme-border/80'
         }`}
       >
         {/* Card Header */}
@@ -161,12 +162,13 @@ export default function DisciplineCard({
             <h3 className="text-xl font-display font-black text-theme-text truncate tracking-tight uppercase leading-tight">{discipline.name}</h3>
           </div>
 
-          <AnimatePresence>
+          <AnimatePresence initial={false}>
             {!isCollapsed && (
               <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: 'auto', opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.3, ease: 'easeInOut' }}
                 className="overflow-hidden"
               >
                 <div className="space-y-4 pt-1 pb-4">
@@ -194,12 +196,13 @@ export default function DisciplineCard({
         </div>
 
         {/* List of sessions if expanded */}
-        <AnimatePresence>
+        <AnimatePresence initial={false}>
           {!isCollapsed && (
             <motion.div
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.3, ease: 'easeInOut' }}
               className="overflow-hidden border-t border-theme-border/5"
             >
               <div className="p-5 pt-3 space-y-3">
@@ -250,7 +253,8 @@ export default function DisciplineCard({
       initial={{ opacity: 0, y: -10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 10 }}
-      className={`border-b border-theme-border/20 last:border-b-0 transition-all duration-300 relative group bg-transparent hover:bg-theme-border/5`}
+      transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
+      className={`transition-all duration-300 relative group bg-theme-card border border-theme-border/50 rounded-2xl overflow-hidden shadow-sm hover:shadow-md ${!isCollapsed ? 'ring-1 ring-theme-accent/30 z-10 shadow-lg' : ''}`}
     >
       <div 
         className="px-6 py-5 flex flex-col md:flex-row md:items-center gap-4 cursor-pointer"
@@ -273,8 +277,8 @@ export default function DisciplineCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-8 md:gap-12 pl-16 md:pl-0">
-          <div className="flex items-center gap-2 w-24">
+        <div className="flex items-center justify-between md:justify-end gap-4 md:gap-12 pl-16 md:pl-0 w-full md:w-auto pr-2 md:pr-0">
+          <div className="flex items-center gap-2 shrink-0">
             <span className={`material-symbols-outlined text-[20px] ${streak > 0 ? 'text-green-600 dark:text-green-500' : 'text-theme-muted'}`}>
               local_fire_department
             </span>
@@ -326,7 +330,7 @@ export default function DisciplineCard({
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.3 }}
+            transition={{ duration: 0.3, ease: 'easeInOut' }}
             className="overflow-hidden bg-theme-bg/5"
           >
             <div className="px-4 py-4 md:pl-20 border-t border-theme-border/10 space-y-3">
@@ -338,3 +342,5 @@ export default function DisciplineCard({
     </motion.div>
   );
 }
+
+export default DisciplineCard;

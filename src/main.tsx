@@ -1,6 +1,6 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
-import App from './App.tsx';
+import App from './App';
 import "virtual:pwa-register";
 import { ThemeProvider } from './services/ThemeContext';
 import { AudioProvider } from './services/AudioContext';

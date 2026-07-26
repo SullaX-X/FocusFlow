@@ -198,7 +198,7 @@ function ThemeAccordion({ theme, d, onUpdateTask, setSelectedTask, startFocus }:
   );
 }
 
-export default function Disciplines({ disciplines, toggleDay, addDiscipline, deleteDiscipline, editDiscipline, updateTask, startFocus }: any) {
+function Disciplines({ disciplines, toggleDay, addDiscipline, deleteDiscipline, editDiscipline, updateTask, startFocus }: any) {
   const [isAdding, setIsAdding] = useState(false);
   const [editingDiscipline, setEditingDiscipline] = useState<Discipline | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -348,7 +348,7 @@ export default function Disciplines({ disciplines, toggleDay, addDiscipline, del
         </div>
       </div>
 
-      <div className={viewMode === 'grid' ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-8" : "flex flex-col border border-theme-border/20 rounded-2xl bg-theme-bg overflow-hidden"}>
+      <div className={viewMode === 'grid' ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-8" : "flex flex-col gap-3"}>
         <AnimatePresence mode="popLayout">
           {filteredDisciplines.map((d: Discipline) => {
             const { completed, total } = getDisciplineProgress(d);
@@ -965,3 +965,5 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
     </div>
   );
 }
+
+export default Disciplines;

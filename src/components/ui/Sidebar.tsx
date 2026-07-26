@@ -20,7 +20,7 @@ const Sidebar = React.memo(({ activeTab, setActiveTab, onQuickFocus }: Props) =>
     <aside className="w-64 bg-theme-sidebar border-r border-theme-sidebar-border flex-col hidden 2xl:flex z-50 transition-colors duration-300">
       <div className="p-8">
         <div className="flex flex-col gap-1.5">
-          <span className="text-[10px] font-bold text-theme-accent uppercase tracking-[0.2em] leading-none opacity-80">FocusFlow</span>
+          <span className="text-[10px] font-bold text-theme-accent uppercase tracking-[0.2em] leading-none opacity-80">Focus Moon</span>
           <h1 
             className={`text-2xl font-black text-theme-text tracking-tight transition-all drop-shadow-sm flex items-center gap-2 ${isSpecialTheme ? 'cursor-pointer select-none' : ''}`}
             onClick={(e) => {
@@ -47,7 +47,7 @@ const colors = [accent, '#ffffff'];
               }
             }}
           >
-            {THEME_NAMES[theme as Theme] || 'FocusFlow'}
+            {THEME_NAMES[theme as Theme] || 'Focus Moon'}
             {isDimoon && <span className="material-symbols-outlined text-xl animate-pulse text-yellow-400">star</span>}
             {isImanLove && <Heart className="w-6 h-6 text-pink-500 fill-pink-500 animate-pulse" />}
           </h1>
@@ -80,7 +80,6 @@ const colors = [accent, '#ffffff'];
   );
 });
 
-export default Sidebar;
 
 const NavItem = React.memo(({ icon: Icon, label, active, onClick, isSpecial, actualTheme, index }: any) => {
   const SpecialIcons = actualTheme === 'iman_love' 
@@ -120,3 +119,5 @@ const NavItem = React.memo(({ icon: Icon, label, active, onClick, isSpecial, act
     </button>
   );
 });
+
+export default Sidebar;

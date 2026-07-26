@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Discipline, Task } from '../types';
 
-export default function TaskSidebar({ isOpen, onClose, onSave, disciplines }: any) {
+function TaskSidebar({ isOpen, onClose, onSave, disciplines }: any) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [contentUrl, setContentUrl] = useState('');
@@ -158,3 +158,5 @@ export default function TaskSidebar({ isOpen, onClose, onSave, disciplines }: an
     </AnimatePresence>
   );
 }
+
+export default TaskSidebar;

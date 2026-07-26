@@ -34,7 +34,7 @@ import { syncService } from './services/SyncService';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth } from './services/firebase';
 
-const APP_VERSION = '2.3';
+const APP_VERSION = '2.10';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');

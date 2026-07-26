@@ -5,7 +5,7 @@ import { generateContent } from '../../services/aiClient';
 import { useTheme } from '../../services/ThemeContext';
 import { useGlobalAudio } from '../../services/AudioContext';
 
-export default function Onboarding({ onComplete }: { onComplete: (discipline?: Discipline) => void }) {
+function Onboarding({ onComplete }: { onComplete: (discipline?: Discipline) => void }) {
   const [slide, setSlide] = useState(1);
   const [goal, setGoal] = useState('');
   const [apiKey, setApiKey] = useState('');
@@ -197,7 +197,7 @@ export default function Onboarding({ onComplete }: { onComplete: (discipline?: D
                         onClick={() => setTheme('dark')}
                         className={`flex flex-col items-center gap-3 p-6 rounded-[2rem] border-2 transition-all active:scale-95 ${currentTheme === 'dark' ? 'bg-theme-accent/20 border-theme-accent' : 'bg-white/5 border-white/10 hover:border-white/20'}`}
                       >
-                        <span className="material-symbols-outlined text-3xl text-blue-500">dark_mode</span>
+                        <span className="material-symbols-outlined text-3xl text-theme-accent">dark_mode</span>
                         <span className="text-[10px] font-black uppercase tracking-widest">Dark</span>
                       </button>
                       <button 
@@ -472,3 +472,5 @@ export default function Onboarding({ onComplete }: { onComplete: (discipline?: D
     </div>
   );
 }
+
+export default Onboarding;

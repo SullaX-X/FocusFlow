@@ -12,7 +12,7 @@ interface Star {
   twinkleSpeed: number;
 }
 
-export default function StarsBackground() {
+function StarsBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stars = useRef<Star[]>([]);
   const animationRef = useRef<number>(null);
@@ -92,3 +92,5 @@ export default function StarsBackground() {
     />
   );
 }
+
+export default StarsBackground;

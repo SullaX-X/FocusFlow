@@ -10,13 +10,17 @@ export async function syncToSheets(data: any, webhookUrl: string): Promise<void>
   }
 
   try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
     const response = await fetch(webhookUrl, {
+      signal: controller.signal,
       method: 'POST',
       body: JSON.stringify(data),
       headers: {
         'Content-Type': 'text/plain;charset=utf-8',
       }
     });
+    clearTimeout(timeoutId);
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
@@ -35,9 +39,13 @@ export async function pullFromSheets(webhookUrl: string): Promise<any> {
   try {
     const url = new URL(webhookUrl);
     url.searchParams.append('t', Date.now().toString());
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
     const response = await fetch(url.toString(), {
+      signal: controller.signal,
       method: 'GET',
     });
+    clearTimeout(timeoutId);
     if (!response.ok) return null;
     return await response.json();
   } catch (error) {

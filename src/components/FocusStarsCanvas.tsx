@@ -6,7 +6,7 @@ interface Props {
   sessions: Session[];
 }
 
-export default function FocusStarsCanvas({ sessions }: Props) {
+function FocusStarsCanvas({ sessions }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { theme, showBackgroundEffects } = useTheme();
   
@@ -175,3 +175,5 @@ export default function FocusStarsCanvas({ sessions }: Props) {
     />
   );
 }
+
+export default FocusStarsCanvas;

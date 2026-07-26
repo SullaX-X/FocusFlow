@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { RARITY_LABELS } from '../../data/achievementsData';
 import confetti from '../../utils/confetti';
 
-export default function AchievementAwardModal({ achievement, onClose }: { achievement: any, onClose: () => void }) {
+function AchievementAwardModal({ achievement, onClose }: { achievement: any, onClose: () => void }) {
   if (!achievement) return null;
 
   useEffect(() => {
@@ -165,3 +165,5 @@ export default function AchievementAwardModal({ achievement, onClose }: { achiev
     </AnimatePresence>
   );
 }
+
+export default AchievementAwardModal;

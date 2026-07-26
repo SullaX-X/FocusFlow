@@ -51,6 +51,7 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
   const [isTestingAI, setIsTestingAI] = useState(false);
   const [aiTestResult, setAiTestResult] = useState<{ success: boolean, message: string } | null>(null);
   const [showApiKey, setShowApiKey] = useState(false);
+  const [isSheetsInfoOpen, setIsSheetsInfoOpen] = useState(false);
 
   const { 
     theme, setTheme, themes, setPreviewTheme, previewTheme,
@@ -761,6 +762,58 @@ function doGet() {
           <div className="flex items-center gap-3 mb-6">
             <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Google Sheets Webhook</h3>
           </div>
+          
+          <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md mb-6">
+            <div 
+              className="flex items-center justify-between cursor-pointer"
+              onClick={() => setIsSheetsInfoOpen(!isSheetsInfoOpen)}
+            >
+              <div className="flex items-center gap-3">
+                <Info className="w-5 h-5 text-theme-accent" />
+                <p className="text-sm font-bold text-theme-text">Как настроить синхронизацию?</p>
+              </div>
+              <ChevronRight className={`w-5 h-5 text-theme-muted transition-transform ${isSheetsInfoOpen ? 'rotate-90' : ''}`} />
+            </div>
+            
+            <AnimatePresence>
+              {isSheetsInfoOpen && (
+                <motion.div 
+                  initial={{ height: 0, opacity: 0, marginTop: 0 }}
+                  animate={{ height: 'auto', opacity: 1, marginTop: 16 }}
+                  exit={{ height: 0, opacity: 0, marginTop: 0 }}
+                  className="overflow-hidden"
+                >
+                  <p className="text-xs text-theme-muted mb-3 leading-relaxed">
+                    1. Создайте новую таблицу в Google Sheets.<br/>
+                    2. Перейдите в <strong>Расширения → Apps Script</strong>.<br/>
+                    3. Вставьте следующий код, сохраните.<br/>
+                    4. Нажмите <strong>Начать развертывание → Новое развертывание</strong>.<br/>
+                    5. Выберите тип <strong>Веб-приложение</strong>, доступ <strong>Все</strong>.<br/>
+                    6. Скопируйте полученный <strong>URL веб-приложения</strong> и вставьте его ниже.
+                  </p>
+                  
+                  <div className="relative group w-full overflow-hidden rounded-xl border border-theme-text/10 bg-theme-text/5">
+                    <pre className="p-4 text-[10px] md:text-xs font-mono text-theme-text overflow-x-auto w-full">
+                      {scriptCode}
+                    </pre>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigator.clipboard.writeText(scriptCode);
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 2000);
+                      }}
+                      className="absolute top-2 right-2 p-2 bg-theme-bg/90 border border-theme-border rounded-lg text-theme-muted hover:text-theme-accent hover:bg-theme-bg transition-colors backdrop-blur-sm z-10 shadow-lg"
+                      title="Скопировать код"
+                    >
+                      {copied ? <Check className="w-4 h-4 text-theme-success" /> : <Copy className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
           <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
             <input 
               type="url" 
@@ -788,6 +841,16 @@ function doGet() {
           </div>
         </section>
       )}
+
+      <section className="pt-8">
+        <button 
+          onClick={() => setShowConfirmReset(true)}
+          className="w-full py-4 bg-red-500/10 border border-red-500/20 text-red-500 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-red-500/20 transition-all flex items-center justify-center gap-2"
+        >
+          <Trash2 className="w-4 h-4" />
+          Сброс и удаление данных
+        </button>
+      </section>
     </div>
   );
 
@@ -820,10 +883,20 @@ function doGet() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-bold">Версия</p>
-                <p className="text-[11px] text-theme-muted">Focus Moon v2.8 High-End Edition</p>
+                <p className="text-[11px] text-theme-muted">Focus Moon v2.9 High-End Edition</p>
               </div>
               <div className="px-3 py-1 bg-theme-accent/10 rounded-lg text-[10px] font-black uppercase tracking-widest text-theme-accent">Build 2026</div>
             </div>
+          </div>
+          
+          <div className="pt-8">
+            <button 
+              onClick={() => setShowConfirmReset(true)}
+              className="w-full py-4 bg-red-500/10 border border-red-500/20 text-red-500 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-red-500/20 transition-all flex items-center justify-center gap-2"
+            >
+              <Trash2 className="w-4 h-4" />
+              Удалить аккаунт
+            </button>
           </div>
         </div>
       </section>
@@ -1081,3 +1154,5 @@ function Tooltip({ text }: { text: string }) {
     </div>
   );
 }
+
+
