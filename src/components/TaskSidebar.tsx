@@ -17,17 +17,25 @@ function TaskSidebar({ isOpen, onClose, onSave, disciplines }: any) {
       setEnergy(undefined);
       setSelectedDiscipline(disciplines[0]?.id || '');
     }
-  }, [isOpen, disciplines]);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!selectedDiscipline && disciplines[0]?.id) {
+      setSelectedDiscipline(disciplines[0].id);
+    }
+  }, [disciplines, selectedDiscipline]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title || !selectedDiscipline) return;
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle || !selectedDiscipline) return;
 
     const newTask: Task = {
       id: Math.random().toString(36).substr(2, 9),
-      title,
-      description,
-      contentUrl,
+      disciplineId: selectedDiscipline,
+      title: trimmedTitle,
+      description: description.trim(),
+      contentUrl: contentUrl.trim(),
       status: 'plan',
       energy,
       createdAt: new Date().toISOString()

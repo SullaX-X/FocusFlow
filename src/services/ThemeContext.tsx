@@ -61,10 +61,19 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>('system');
+  const ALL_THEMES: Theme[] = ['light', 'dark', 'system', 'nordic', 'latte', 'oled', 'liquid-glass', 'iman_love', 'iman_love_light', 'dimoon', 'dimoon-blue', 'tiffany', 'matcha-zen', 'cyber-pulse', 'mono-dark', 'mono-light'];
+  const DARK_THEMES: Theme[] = ['dark', 'nordic', 'oled', 'liquid-glass', 'iman_love', 'dimoon', 'dimoon-blue', 'cyber-pulse', 'mono-dark'];
+
+  const [theme, setThemeState] = useState<Theme>(() => {
+    const saved = localStorage.getItem('focusmoon_theme') as Theme;
+    return ALL_THEMES.includes(saved) ? saved : 'system';
+  });
   const [previewTheme, setPreviewTheme] = useState<Theme | null>(null);
   const [actualTheme, setActualTheme] = useState<string>('dark');
-  const [showBackgroundEffects, setShowBackgroundEffects] = useState<boolean>(true);
+  const [showBackgroundEffects, setShowBackgroundEffects] = useState<boolean>(() => {
+    const savedEffects = localStorage.getItem('focusmoon_bg_effects');
+    return savedEffects !== null ? savedEffects === 'true' : true;
+  });
   const [performanceMode, setPerformanceMode] = useState<boolean>(() => localStorage.getItem('focusmoon_performance_mode') === 'true');
   
   const [powerSaving, setPowerSaving] = useState(() => localStorage.getItem('focusmoon_ps_saving') === 'true');
@@ -73,32 +82,29 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [tabTimer, setTabTimer] = useState(() => localStorage.getItem('focusmoon_ps_tab') === 'true');
   const [simplifiedUI, setSimplifiedUI] = useState(() => localStorage.getItem('focusmoon_ps_ui') === 'true');
 
-  const ALL_THEMES: Theme[] = ['light', 'dark', 'system', 'nordic', 'latte', 'oled', 'liquid-glass', 'iman_love', 'iman_love_light', 'dimoon', 'dimoon-blue', 'tiffany', 'matcha-zen', 'cyber-pulse', 'mono-dark', 'mono-light'];
-  const DARK_THEMES: Theme[] = ['dark', 'nordic', 'oled', 'liquid-glass', 'iman_love', 'dimoon', 'dimoon-blue', 'cyber-pulse', 'mono-dark'];
-
-  useEffect(() => {
-    const saved = localStorage.getItem('focusmoon_theme') as Theme;
-    if (ALL_THEMES.includes(saved)) {
-      setThemeState(saved);
-    }
-    const savedEffects = localStorage.getItem('focusmoon_bg_effects');
-    if (savedEffects !== null) {
-      setShowBackgroundEffects(savedEffects === 'true');
-    }
-  }, []);
-
   useEffect(() => {
     localStorage.setItem('focusmoon_bg_effects', showBackgroundEffects.toString());
   }, [showBackgroundEffects]);
 
   useEffect(() => {
     localStorage.setItem('focusmoon_performance_mode', performanceMode.toString());
-    if (performanceMode) {
-      document.documentElement.classList.add('no-animations');
-    } else {
-      document.documentElement.classList.remove('no-animations');
-    }
   }, [performanceMode]);
+
+  useEffect(() => {
+    if (!showBackgroundEffects || performanceMode) {
+      document.documentElement.classList.add('no-animations', 'performance-mode');
+    } else {
+      document.documentElement.classList.remove('no-animations', 'performance-mode');
+    }
+  }, [showBackgroundEffects, performanceMode]);
+
+  useEffect(() => {
+    if (simplifiedUI) {
+      document.documentElement.classList.add('simplified-ui');
+    } else {
+      document.documentElement.classList.remove('simplified-ui');
+    }
+  }, [simplifiedUI]);
 
   useEffect(() => {
     localStorage.setItem('focusmoon_ps_saving', powerSaving.toString());
@@ -112,19 +118,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('focusmoon_theme', theme);
     const activeTheme = previewTheme || theme;
     document.documentElement.classList.remove(...ALL_THEMES);
-    
-    // Performance class toggle
-    if (!showBackgroundEffects || performanceMode) {
-      document.documentElement.classList.add('no-animations', 'performance-mode');
-    } else {
-      document.documentElement.classList.remove('no-animations', 'performance-mode');
-    }
-
-    if (simplifiedUI) {
-      document.documentElement.classList.add('simplified-ui');
-    } else {
-      document.documentElement.classList.remove('simplified-ui');
-    }
 
     let resolvedTheme = activeTheme;
     let isDark = false;

@@ -16,7 +16,7 @@ function StarsBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stars = useRef<Star[]>([]);
   const animationRef = useRef<number>(null);
-  const { powerSaving, showBackgroundEffects } = useTheme();
+  const { powerSaving, showBackgroundEffects, staticElements, performanceMode } = useTheme();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -49,8 +49,28 @@ function StarsBackground() {
     const fps = powerSaving ? 30 : 60;
     const interval = 1000 / fps;
 
+    const drawStars = (twinkleActive: boolean) => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      stars.current.forEach((star) => {
+        if (twinkleActive) {
+          star.twinkle += star.twinkleSpeed;
+        }
+        const opacity = twinkleActive ? (star.opacity + Math.sin(star.twinkle) * 0.2) : star.opacity;
+        
+        ctx.beginPath();
+        ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 255, 255, ${Math.max(0.1, opacity)})`;
+        ctx.fill();
+      });
+    };
+
+    const shouldAnimate = showBackgroundEffects && !staticElements && !performanceMode;
+
     const animate = (time: number) => {
-      if (!showBackgroundEffects) return;
+      if (!shouldAnimate || document.hidden) {
+        animationRef.current = null;
+        return;
+      }
       
       const delta = time - lastTime;
       if (delta < interval) {
@@ -59,28 +79,35 @@ function StarsBackground() {
       }
       lastTime = time - (delta % interval);
 
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      stars.current.forEach((star) => {
-        star.twinkle += star.twinkleSpeed;
-        const opacity = showBackgroundEffects ? (star.opacity + Math.sin(star.twinkle) * 0.2) : star.opacity;
-        
-        ctx.beginPath();
-        ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 255, 255, ${Math.max(0.1, opacity)})`;
-        ctx.fill();
-      });
+      drawStars(true);
 
       animationRef.current = requestAnimationFrame(animate);
     };
 
-    animationRef.current = requestAnimationFrame(animate);
+    const handleVisibility = () => {
+      if (document.hidden) {
+        if (animationRef.current) {
+          cancelAnimationFrame(animationRef.current);
+          animationRef.current = null;
+        }
+      } else if (shouldAnimate && !animationRef.current) {
+        lastTime = performance.now();
+        animationRef.current = requestAnimationFrame(animate);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    drawStars(false);
+    if (shouldAnimate && !document.hidden) {
+      animationRef.current = requestAnimationFrame(animate);
+    }
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
     };
-  }, [powerSaving, showBackgroundEffects]);
+  }, [powerSaving, showBackgroundEffects, staticElements, performanceMode]);
 
   return (
     <motion.canvas

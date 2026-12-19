@@ -90,10 +90,17 @@ export function getPast7Days(): string[] {
   return days;
 }
 
+export function toLocalDateStr(isoOrDate: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoOrDate)) return isoOrDate;
+  const dt = new Date(isoOrDate);
+  return isNaN(dt.getTime()) ? isoOrDate.slice(0, 10) : formatDate(dt);
+}
+
 export function calculateStreak(history: Record<string, boolean>): number {
   if (!history) return 0;
   
   let currentStreak = 0;
+  const maxDays = 36500;
   const d = new Date();
   // We check from today backwards
   let checkDate = formatDate(d);
@@ -108,7 +115,7 @@ export function calculateStreak(history: Record<string, boolean>): number {
   }
   
   // Count backwards
-  while (history[checkDate]) {
+  while (history[checkDate] && currentStreak < maxDays) {
     currentStreak++;
     d.setDate(d.getDate() - 1);
     checkDate = formatDate(d);
@@ -117,18 +124,19 @@ export function calculateStreak(history: Record<string, boolean>): number {
   return currentStreak;
 }
 
-export function calculateGlobalStreak(disciplines: any[]): number {
+export function calculateGlobalStreak(disciplines: Discipline[]): number {
   if (!disciplines || disciplines.length === 0) return 0;
   
   let currentStreak = 0;
+  const maxDays = 36500;
   const d = new Date();
   let checkDate = formatDate(d);
   
   const allDoneOnDate = (dateStr: string) => {
-    // Only check disciplines that existed on or before this date
-    const activeDisciplines = disciplines.filter(d => !d.createdAt || d.createdAt <= dateStr);
+    // Only check disciplines that existed on or before this date (normalized to local YYYY-MM-DD)
+    const activeDisciplines = disciplines.filter(disc => !disc.createdAt || toLocalDateStr(disc.createdAt) <= dateStr);
     if (activeDisciplines.length === 0) return false;
-    return activeDisciplines.every(d => d.history && d.history[dateStr]);
+    return activeDisciplines.every(disc => disc.history && disc.history[dateStr]);
   };
   
   if (!allDoneOnDate(checkDate)) {
@@ -139,7 +147,7 @@ export function calculateGlobalStreak(disciplines: any[]): number {
     }
   }
   
-  while (allDoneOnDate(checkDate)) {
+  while (allDoneOnDate(checkDate) && currentStreak < maxDays) {
     currentStreak++;
     d.setDate(d.getDate() - 1);
     checkDate = formatDate(d);

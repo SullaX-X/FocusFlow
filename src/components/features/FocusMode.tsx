@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { AccessManager } from "../../services/AccessManager";
 import { Task } from "../../types";
@@ -15,14 +15,22 @@ function BreathingText({ isPageVisible = true }: { isPageVisible?: boolean }) {
 
   useEffect(() => {
     if (!isPageVisible) return;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    let exhaleTimer: ReturnType<typeof setTimeout> | null = null;
     const cycle = () => {
       setText('Вдох');
-      setTimeout(() => setText('Задержка'), 4000);
-      setTimeout(() => setText('Выдох'), 8000);
+      if (holdTimer) clearTimeout(holdTimer);
+      if (exhaleTimer) clearTimeout(exhaleTimer);
+      holdTimer = setTimeout(() => setText('Задержка'), 4000);
+      exhaleTimer = setTimeout(() => setText('Выдох'), 8000);
     };
     cycle();
     const interval = setInterval(cycle, 12000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      if (holdTimer) clearTimeout(holdTimer);
+      if (exhaleTimer) clearTimeout(exhaleTimer);
+    };
   }, [isPageVisible]);
 
   return <>{text}</>;
@@ -47,7 +55,7 @@ const FocusMode = React.memo(({
   stats?: any;
   updateStats?: (updates: any) => void;
 }) => {
-  const { theme, actualTheme, showBackgroundEffects, performanceMode } = useTheme();
+  const { theme, actualTheme, showBackgroundEffects, performanceMode, simplifiedUI } = useTheme();
   const isDimoon = theme === 'dimoon' || actualTheme === 'dimoon' || theme === 'dimoon-blue' || actualTheme === 'dimoon-blue';
   const isDimoonBlue = theme === 'dimoon-blue' || actualTheme === 'dimoon-blue';
   const [totalTime, setTotalTime] = useState(25 * 60);
@@ -69,7 +77,19 @@ const FocusMode = React.memo(({
   const [purchasingSound, setPurchasingSound] = useState<string | null>(null);
   const [confirmSound, setConfirmSound] = useState<string | null>(null);
 
+  const dimoonBlueStars = useMemo(() => (
+    Array.from({ length: 12 }).map(() => ({
+      top: `${Math.random() * 100}%`,
+      left: `${Math.random() * 100}%`,
+      animationDelay: `${Math.random() * 3}s`,
+      transform: `scale(${Math.random() * 0.5 + 0.5})`,
+      opacity: Math.random() * 0.5 + 0.5,
+    }))
+  ), []);
+
   const lastProcessedMinuteRef = useRef<number>(0);
+  const confettiIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const purchaseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleModeChange = (mode: 'focus' | 'shortBreak' | 'longBreak' | 'test') => {
     if (isActive || (timeLeft < totalTime && !isOvertime)) {
@@ -171,11 +191,26 @@ const FocusMode = React.memo(({
   
   const addFocusMinutesRef = useRef(addFocusMinutes);
   const totalTimeRef = useRef(totalTime);
+  const isActiveRef = useRef(isActive);
+  const sessionModeRef = useRef(sessionMode);
+  const isOvertimeRef = useRef(isOvertime);
   
   useEffect(() => {
     addFocusMinutesRef.current = addFocusMinutes;
     totalTimeRef.current = totalTime;
   }, [addFocusMinutes, totalTime]);
+
+  useEffect(() => {
+    isActiveRef.current = isActive;
+  }, [isActive]);
+
+  useEffect(() => {
+    sessionModeRef.current = sessionMode;
+  }, [sessionMode]);
+
+  useEffect(() => {
+    isOvertimeRef.current = isOvertime;
+  }, [isOvertime]);
 
   // Timer Logic with Worker
   const timerWorkerRef = useRef<Worker | null>(null);
@@ -194,13 +229,13 @@ const FocusMode = React.memo(({
 
         const totalElapsedSeconds = Math.floor(totalElapsedMs / 1000);
         
-        // Calculate incremental minutes for addFocusMinutes
+        // Calculate incremental minutes for addFocusMinutes (focus mode only)
         const currentTotalMinutes = Math.floor(totalElapsedSeconds / 60);
         if (currentTotalMinutes > lastProcessedMinuteRef.current) {
           const minutesToAdd = currentTotalMinutes - lastProcessedMinuteRef.current;
-          const isTestMode = totalTimeRef.current <= 10 || sessionMode === 'test';
+          const isFocusMode = sessionModeRef.current === 'focus' && totalTimeRef.current > 10;
           
-          if (!isTestMode) {
+          if (isFocusMode) {
             addFocusMinutesRef.current(minutesToAdd, isOvertimeRef.current);
             totalSessionMinutesRef.current += minutesToAdd;
           }
@@ -213,7 +248,7 @@ const FocusMode = React.memo(({
           setTimeLeft(newTimeLeft);
           
           // Auto-trigger overtime if remainingMs is 0
-          if (remainingMs <= 0 && isActive) {
+          if (remainingMs <= 0 && isActiveRef.current) {
             setIsOvertime(true);
             isOvertimeRef.current = true;
           }
@@ -226,14 +261,12 @@ const FocusMode = React.memo(({
 
     return () => {
       timerWorkerRef.current?.terminate();
+      if (confettiIntervalRef.current) clearInterval(confettiIntervalRef.current);
+      if (purchaseTimeoutRef.current) clearTimeout(purchaseTimeoutRef.current);
+      if (surrenderIntervalRef.current) clearInterval(surrenderIntervalRef.current);
       AudioEngine.safeStopAndCleanup(endAudioRef.current);
     };
   }, []); // Only on mount
-
-  const isOvertimeRef = useRef(isOvertime);
-  useEffect(() => {
-    isOvertimeRef.current = isOvertime;
-  }, [isOvertime]);
 
   useEffect(() => {
     if (isActive) {
@@ -258,6 +291,9 @@ const FocusMode = React.memo(({
             setIsOvertime(true);
             isOvertimeRef.current = true;
           }
+        } else {
+          const overTimeSeconds = Math.max(0, Math.floor((now - targetEndTimeRef.current) / 1000));
+          setTimeLeft(overTimeSeconds);
         }
         // Tell worker to sync its internal startTime
         timerWorkerRef.current?.postMessage({ type: 'SYNC_TIME' });
@@ -412,12 +448,13 @@ const FocusMode = React.memo(({
       stopAll(); // Stop all atmosphere sounds to focus on the gong/notification
       setShowTimeUpAlert(true);
       
+      const notificationsEnabled = localStorage.getItem('focusmoon_notifications_enabled') !== 'false';
       // Request permission again if it was default before
-      if ("Notification" in window && Notification.permission === "default") {
+      if (notificationsEnabled && "Notification" in window && Notification.permission === "default") {
         Notification.requestPermission();
       }
 
-      if ("Notification" in window && Notification.permission === "granted") {
+      if (notificationsEnabled && "Notification" in window && Notification.permission === "granted") {
         new Notification("Время вышло!", { 
           body: "Пора сделать перерыв или продолжить работу.",
           icon: "/favicon.ico",
@@ -441,10 +478,15 @@ const FocusMode = React.memo(({
         const animationEnd = Date.now() + duration;
         const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 3000 };
         const randomInRange = (min: number, max: number) => Math.random() * (max - min) + min;
-        const interval: any = setInterval(function() {
+        if (confettiIntervalRef.current) clearInterval(confettiIntervalRef.current);
+        confettiIntervalRef.current = setInterval(function() {
           const timeLeftAnim = animationEnd - Date.now();
           if (timeLeftAnim <= 0) {
-            return clearInterval(interval);
+            if (confettiIntervalRef.current) {
+              clearInterval(confettiIntervalRef.current);
+              confettiIntervalRef.current = null;
+            }
+            return;
           }
           const particleCount = 50 * (timeLeftAnim / duration);
           confetti({
@@ -476,9 +518,14 @@ const FocusMode = React.memo(({
       }
     } else {
       if (document.fullscreenElement) {
-        document.exitFullscreen();
+        document.exitFullscreen().catch(() => {});
       }
     }
+    return () => {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+    };
   }, [isZenLock]);
 
   const [isMinimized, setIsMinimized] = useState(false);
@@ -772,7 +819,7 @@ const FocusMode = React.memo(({
       
       
       {/* Background Stars for Dimoon Themes */}
-      {(isDimoon || isDimoonBlue) && (
+      {(isDimoon || isDimoonBlue) && showBackgroundEffects && !simplifiedUI && !performanceMode && (
         <div className="absolute inset-0 pointer-events-none z-[0] overflow-hidden">
           {isDimoon && (
             <>
@@ -1049,7 +1096,7 @@ const FocusMode = React.memo(({
                                           <div className="flex items-center gap-1.5 mb-0.5">
                                             <p className="text-[11px] font-black text-theme-text truncate">{s.name}</p>
                                             <span className={`text-[7px] px-1 py-0.25 rounded uppercase font-black tracking-tighter border ${s.category === 'Частоты' ? 'bg-theme-accent/10 text-theme-accent border-theme-accent/20' : 'bg-theme-muted/10 text-theme-muted border-theme-muted/20'}`}>
-                                              {s.category === 'Частоты' ? '[Сгенерировано]' : '[MP3]'}
+                                              {s.type === 'file' ? '[MP3]' : '[Сгенерировано]'}
                                             </span>
                                           </div>
                                           <div className="flex items-center gap-2">
@@ -1160,7 +1207,7 @@ const FocusMode = React.memo(({
                                       <div className="flex items-center gap-1.5 mb-0.5">
                                         <p className="text-[11px] sm:text-xs font-black truncate tracking-tight">{s.name}</p>
                                         <span className={`text-[7px] px-1 py-0.25 rounded uppercase font-black tracking-tighter border transition-colors ${isLocked ? 'bg-theme-muted/10 text-theme-muted border-theme-muted/20' : (isActive ? 'bg-text-on-accent/10 text-text-on-accent border-text-on-accent/20' : s.category === 'Частоты' ? 'bg-theme-accent/10 text-theme-accent border-theme-accent/20' : 'bg-theme-muted/10 text-theme-muted border-theme-muted/20')}`}>
-                                          {s.category === 'Частоты' ? '[Сгенерировано]' : '[MP3]'}
+                                          {s.type === 'file' ? '[MP3]' : '[Сгенерировано]'}
                                         </span>
                                       </div>
                                       <div className="flex items-center gap-2">
@@ -1201,10 +1248,14 @@ const FocusMode = React.memo(({
                                           )}
                                           {isActive && (
                                             <div className="flex gap-[1.5px] h-3 items-end mb-0.5">
-                                              {[...Array(3)].map((_, i) => (
+                                              {[
+                                                ['35%', '85%', '50%'],
+                                                ['65%', '25%', '90%'],
+                                                ['45%', '95%', '30%'],
+                                              ].map((keyframes, i) => (
                                                 <motion.div 
                                                   key={i}
-                                                  animate={{ height: [`${30 + Math.random() * 70}%`, `${10 + Math.random() * 40}%`, `${50 + Math.random() * 50}%`] }}
+                                                  animate={{ height: keyframes }}
                                                   transition={{ repeat: Infinity, duration: 1.5, delay: i * 0.1 }}
                                                   className="w-0.5 bg-current rounded-full"
                                                 />
@@ -1435,29 +1486,23 @@ const FocusMode = React.memo(({
           )}
 
           <div className="relative mb-8 group flex items-center justify-center">
-            {isDimoon && (
+            {isDimoon && showBackgroundEffects && !simplifiedUI && !performanceMode && (
               <div 
                 className={`absolute inset-0 m-auto rounded-full blur-2xl pointer-events-none transition-all duration-1000 ${isActive ? "opacity-30 scale-100" : "opacity-10 scale-90"}`} 
                 style={{ width: radius * 1.6, height: radius * 1.6, background: 'radial-gradient(circle, var(--color-theme-accent) 0%, transparent 60%)' }}
               ></div>
             )}
-            {isDimoon && isActive && (
+            {isDimoon && isActive && showBackgroundEffects && !simplifiedUI && !performanceMode && (
               <div className="absolute inset-0 pointer-events-none text-theme-accent opacity-50">
                 <span className="material-symbols-outlined absolute top-[15%] left-[20%] text-lg drop-shadow-[0_0_10px_var(--color-theme-accent)] animate-[pulse_4s_ease-in-out_infinite]">star</span>
                 <span className="material-symbols-outlined absolute bottom-[20%] right-[15%] text-xl drop-shadow-[0_0_10px_var(--color-theme-accent)] animate-[pulse_4s_ease-in-out_infinite]" style={{ animationDelay: '1s' }}>stars</span>
                 <span className="material-symbols-outlined absolute top-[40%] right-[5%] text-base drop-shadow-[0_0_10px_var(--color-theme-accent)] animate-[pulse_4s_ease-in-out_infinite]" style={{ animationDelay: '2s' }}>star</span>
                 <span className="material-symbols-outlined absolute bottom-[30%] left-[10%] text-sm drop-shadow-[0_0_10px_var(--color-theme-accent)] animate-[pulse_4s_ease-in-out_infinite]" style={{ animationDelay: '1.5s' }}>stars</span>
-                {isDimoonBlue && Array.from({ length: 12 }).map((_, i) => (
+                {isDimoonBlue && dimoonBlueStars.map((starStyle, i) => (
                   <span 
                     key={i}
                     className="material-symbols-outlined absolute text-base drop-shadow-[0_0_15px_var(--color-theme-accent)] animate-[pulse_3s_ease-in-out_infinite]"
-                    style={{ 
-                      top: `${Math.random() * 100}%`, 
-                      left: `${Math.random() * 100}%`, 
-                      animationDelay: `${Math.random() * 3}s`,
-                      transform: `scale(${Math.random() * 0.5 + 0.5})`,
-                      opacity: Math.random() * 0.5 + 0.5
-                    }}
+                    style={starStyle}
                   >
                     star
                   </span>
@@ -1774,12 +1819,18 @@ const FocusMode = React.memo(({
                 setConfirmSound(null);
                 return;
               }
-              if (updateStats) {
+              if (updateStats && !purchasingSound) {
                  setPurchasingSound(sound.id);
-                 setTimeout(() => {
-                   updateStats({
-                     focusDust: currentDust - requiredDust,
-                     unlockedSounds: [...(stats?.unlockedSounds || []), sound.id]
+                 purchaseTimeoutRef.current = setTimeout(() => {
+                   updateStats((prev: any) => {
+                     const prevDust = prev?.focusDust || 0;
+                     const prevSounds = prev?.unlockedSounds || [];
+                     if (prevSounds.includes(sound.id) || prevDust < requiredDust) return prev;
+                     return {
+                       ...prev,
+                       focusDust: prevDust - requiredDust,
+                       unlockedSounds: Array.from(new Set([...prevSounds, sound.id]))
+                     };
                    });
                    setPurchasingSound(null);
                    confetti({

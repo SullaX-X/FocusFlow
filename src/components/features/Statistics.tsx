@@ -16,7 +16,8 @@ interface Props {
 }
 
 const Statistics = React.memo(({ disciplines, stats }: Props) => {
-  const { theme, performanceMode } = useTheme();
+  const { theme, actualTheme, previewTheme, performanceMode, showBackgroundEffects, simplifiedUI } = useTheme();
+  const disableAnimations = performanceMode || !showBackgroundEffects;
   
   const originalSessions: Session[] = useMemo(() => stats?.sessions || [], [stats?.sessions]);
   const hasLegacyData = Object.keys(stats?.dailyMinutes || {}).length > 0;
@@ -44,26 +45,32 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
       const year = new Date(s.startTime).getFullYear();
       if (!isNaN(year)) years.add(year);
     });
+    Object.keys(stats?.dailyMinutes || {}).forEach(dateStr => {
+      const y = parseInt(dateStr.slice(0, 4), 10);
+      if (!isNaN(y)) years.add(y);
+    });
     return Array.from(years).sort((a, b) => b - a);
-  }, [sessions]);
+  }, [sessions, stats?.dailyMinutes]);
 
-  // Dynamic Theme Colors
-  const [colors, setColors] = useState({
-    accent: '#2563eb',
-    muted: '#94a3b8',
-    card: '#ffffff',
-    border: '#e2e8f0'
-  });
-
-  useEffect(() => {
+  // Dynamic Theme Colors (read synchronously on mount to avoid 1-frame flash)
+  const readThemeColors = () => {
+    if (typeof document === 'undefined') {
+      return { accent: '#2563eb', muted: '#94a3b8', card: '#ffffff', border: '#e2e8f0' };
+    }
     const style = getComputedStyle(document.documentElement);
-    setColors({
+    return {
       accent: style.getPropertyValue('--accent').trim() || '#2563eb',
       muted: style.getPropertyValue('--text-muted').trim() || '#94a3b8',
       card: style.getPropertyValue('--card').trim() || '#ffffff',
       border: style.getPropertyValue('--border').trim() || '#e2e8f0'
-    });
-  }, [theme]);
+    };
+  };
+
+  const [colors, setColors] = useState(readThemeColors);
+
+  useEffect(() => {
+    setColors(readThemeColors());
+  }, [theme, actualTheme, previewTheme]);
 
   // 1. Chronotype Analysis (Radar Chart)
   const chronotypeData = useMemo(() => {
@@ -98,11 +105,15 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
     }
 
     const sortedEntries = Object.entries(dailyDust)
-      .map(([date, dust]) => ({
-        date: new Date(date).getTime(),
-        label: new Date(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }),
-        dust
-      }))
+      .map(([date, dust]) => {
+        const [y, m, d] = date.split('-').map(Number);
+        const localDate = new Date(y, m - 1, d);
+        return {
+          date: localDate.getTime(),
+          label: localDate.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }),
+          dust
+        };
+      })
       .sort((a, b) => a.date - b.date);
 
     return sortedEntries.slice(-14);
@@ -110,15 +121,11 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
 
   // 3. Discipline Balance
   const disciplineBalance = useMemo(() => {
-    if (sessions.length === 0) return [];
+    if (showDemo) {
+      return [{ name: 'Демо-дисциплина', value: 500, color: colors.accent }];
+    }
 
-    // Pre-calculate demo stats if needed
-    const actualDisciplineMinutes = showDemo && !hasActualData 
-      ? sessions.reduce((acc, s) => {
-          acc[s.disciplineId || 'demo'] = (acc[s.disciplineId || 'demo'] || 0) + s.duration;
-          return acc;
-        }, {} as Record<string, number>)
-      : (stats?.disciplineMinutes || {});
+    const actualDisciplineMinutes = stats?.disciplineMinutes || {};
 
     let data = disciplines.map(d => ({
       name: d.name,
@@ -130,12 +137,8 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
       data.push({ name: 'Свободная сессия', value: actualDisciplineMinutes['free'], color: colors.muted });
     }
     
-    if (showDemo && !hasActualData && disciplines.length === 0) {
-      data = [{ name: 'Демо-дисциплина', value: 500, color: colors.accent }];
-    }
-    
     return data;
-  }, [disciplines, stats, colors.muted, sessions, showDemo, hasActualData, colors.accent]);
+  }, [disciplines, stats, colors.muted, showDemo, colors.accent]);
 
   // 4. Activity Matrix Logic (OPTIMIZED)
   const activityData = useMemo(() => {
@@ -208,9 +211,11 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (scrollRef.current) {
-      setTimeout(() => { if (scrollRef.current) scrollRef.current.scrollLeft = scrollRef.current.scrollWidth; }, 100);
-    }
+    if (!scrollRef.current) return;
+    const timer = setTimeout(() => {
+      if (scrollRef.current) scrollRef.current.scrollLeft = scrollRef.current.scrollWidth;
+    }, 100);
+    return () => clearTimeout(timer);
   }, [selectedYear, activityData]);
 
   const weeks = useMemo(() => {
@@ -374,7 +379,7 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
               </div>
               {/* Grid */}
               <div className="flex gap-[4px]">
-                <AnimatePresence mode="wait">
+                <AnimatePresence mode="wait" initial={false}>
                   <motion.div 
                     key={selectedYear}
                     initial={{ opacity: 0 }}
@@ -410,11 +415,11 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-10">
         
         {/* Chronotype */}
-        <motion.div 
-          initial={{ opacity: 0, y: 30 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          className="glass-panel p-10 rounded-[3.5rem] border border-theme-border shadow-2xl min-h-[480px] flex flex-col group hover:border-theme-accent/30 transition-all duration-500 relative overflow-hidden"
+        <motion.div
+          initial={performanceMode ? false : { opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: performanceMode ? 0 : 0.06, duration: performanceMode ? 0 : 0.38, ease: [0.22, 1, 0.36, 1] }}
+          className="glass-panel p-10 rounded-[3.5rem] border border-theme-border shadow-2xl min-h-[480px] flex flex-col group hover:border-theme-accent/30 transition-colors duration-500 relative overflow-hidden"
         >
           <div className="mb-10 relative z-10">
             <h4 className="text-xl font-black text-theme-text uppercase tracking-tight font-display">Пики Активности</h4>
@@ -432,7 +437,7 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
                     strokeWidth={3}
                     fill={colors.accent}
                     fillOpacity={0.3}
-                    isAnimationActive={!performanceMode}
+                    isAnimationActive={!disableAnimations}
                     animationDuration={1500}
                   />
                   <RechartsTooltip 
@@ -453,12 +458,11 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
         </motion.div>
 
         {/* Economy */}
-        <motion.div 
-          initial={{ opacity: 0, y: 30 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.1 }}
-          className="glass-panel p-10 rounded-[3.5rem] border border-theme-border shadow-2xl min-h-[480px] flex flex-col group hover:border-theme-accent/30 transition-all duration-500 relative overflow-hidden"
+        <motion.div
+          initial={performanceMode ? false : { opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: performanceMode ? 0 : 0.12, duration: performanceMode ? 0 : 0.38, ease: [0.22, 1, 0.36, 1] }}
+          className="glass-panel p-10 rounded-[3.5rem] border border-theme-border shadow-2xl min-h-[480px] flex flex-col group hover:border-theme-accent/30 transition-colors duration-500 relative overflow-hidden"
         >
           <div className="mb-10 relative z-10">
             <h4 className="text-xl font-black text-theme-text uppercase tracking-tight font-display">Траектория Роста</h4>
@@ -491,11 +495,11 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
                     stroke={colors.accent} 
                     strokeWidth={6} 
                     fill="url(#colorDust)" 
-                    isAnimationActive={!performanceMode}
+                    isAnimationActive={!disableAnimations}
                     animationDuration={2000}
-                    filter="url(#glow)"
+                    filter={simplifiedUI || performanceMode ? undefined : "url(#glow)"}
                     dot={{ fill: colors.accent, r: 4, strokeWidth: 2, stroke: colors.card }}
-                    activeDot={{ r: 8, strokeWidth: 0, fill: colors.accent, className: 'animate-pulse' }}
+                    activeDot={{ r: 8, strokeWidth: 0, fill: colors.accent, className: disableAnimations ? undefined : 'animate-pulse' }}
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -511,19 +515,18 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
         </motion.div>
 
         {/* Balance */}
-        <motion.div 
-          initial={{ opacity: 0, y: 30 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.2 }}
-          className="glass-panel p-10 rounded-[3.5rem] border border-theme-border shadow-2xl min-h-[480px] flex flex-col group hover:border-theme-accent/30 transition-all duration-500 relative overflow-hidden"
+        <motion.div
+          initial={performanceMode ? false : { opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: performanceMode ? 0 : 0.18, duration: performanceMode ? 0 : 0.38, ease: [0.22, 1, 0.36, 1] }}
+          className="glass-panel p-10 rounded-[3.5rem] border border-theme-border shadow-2xl min-h-[480px] flex flex-col group hover:border-theme-accent/30 transition-colors duration-500 relative overflow-hidden"
         >
           <div className="mb-10 relative z-10">
             <h4 className="text-xl font-black text-theme-text uppercase tracking-tight font-display">Космические Сферы</h4>
             <p className="text-sm text-theme-muted font-medium opacity-60">Распределение усилий по категориям</p>
           </div>
           <div className="flex-1 min-h-0 flex items-center justify-center relative z-10">
-            {hasSessions && disciplineBalance.length > 0 ? (
+            {disciplineBalance.length > 0 ? (
               <>
                 <div className="absolute inset-0 bg-theme-accent/5 blur-[80px] rounded-full pointer-events-none scale-50" />
                 <ResponsiveContainer width="100%" height="100%">
@@ -535,7 +538,7 @@ const Statistics = React.memo(({ disciplines, stats }: Props) => {
                       paddingAngle={10}
                       dataKey="value"
                       stroke="none"
-                      isAnimationActive={!performanceMode}
+                      isAnimationActive={!disableAnimations}
                       animationDuration={1500}
                     >
                       {disciplineBalance.map((entry, index) => (

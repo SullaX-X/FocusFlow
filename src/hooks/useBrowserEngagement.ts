@@ -12,13 +12,9 @@ export function useBrowserEngagement({ isActive = false, minutes = 0, seconds = 
   const originalTitle = useRef(document.title);
   const faviconCanvas = useRef<HTMLCanvasElement | null>(null);
 
+  // Redraw favicon only when theme, disabled, or visibility changes (not every timer tick)
   useEffect(() => {
     if (disabled) return;
-
-    // Only capture original title if it's not our custom ones
-    if (!document.title.includes("Вернись к фокусу!") && !document.title.startsWith("(")) {
-        originalTitle.current = document.title;
-    }
 
     const updateFavicon = (isInactive: boolean) => {
       if (!faviconCanvas.current) {
@@ -40,8 +36,14 @@ export function useBrowserEngagement({ isActive = false, minutes = 0, seconds = 
         'oled': '#39ff14',
         'liquid-glass': '#60a5fa',
         'iman_love': '#ec4899',
+        'iman_love_light': '#db2777',
         'dimoon': '#fde047',
-        'dimoon-blue': '#38bdf8'
+        'dimoon-blue': '#38bdf8',
+        'tiffany': '#007573',
+        'matcha-zen': '#4f6f52',
+        'cyber-pulse': '#00ffcc',
+        'mono-dark': '#111111',
+        'mono-light': '#000000'
       };
 
       const color = themeColors[actualTheme] || '#2563eb';
@@ -79,35 +81,49 @@ export function useBrowserEngagement({ isActive = false, minutes = 0, seconds = 
     };
 
     const handleVisibilityChange = () => {
+      updateFavicon(document.hidden);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    updateFavicon(document.hidden);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [actualTheme, disabled]);
+
+  // Update document title on timer ticks / visibility changes
+  useEffect(() => {
+    if (disabled) return;
+
+    // Only capture original title if it's not our custom ones
+    if (!document.title.includes("Вернись к фокусу!") && !document.title.startsWith("(")) {
+      originalTitle.current = document.title;
+    }
+
+    const applyTitle = () => {
       if (document.hidden) {
         if (isActive) {
           document.title = `(${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}) Focus Moon`;
         } else {
           document.title = "Вернись к фокусу! | Focus Moon";
         }
-        updateFavicon(true);
       } else {
         document.title = originalTitle.current;
-        updateFavicon(false);
       }
     };
 
+    const handleVisibilityChange = () => {
+      applyTitle();
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    
-    // Update title immediately if hidden
     if (document.hidden) {
-      if (isActive) {
-        document.title = `(${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}) Focus Moon`;
-      } else {
-        document.title = "Вернись к фокусу! | Focus Moon";
-      }
-      updateFavicon(true);
-    } else {
-      updateFavicon(false);
+      applyTitle();
     }
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [isActive, minutes, seconds, actualTheme]);
+  }, [isActive, minutes, seconds, disabled]);
 }

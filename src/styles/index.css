@@ -342,9 +342,6 @@ body {
   background-color: var(--card);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  will-change: transform, opacity, background-color, border-color;
-  backface-visibility: hidden;
-  transform: translateZ(0);
 }
 
 /* Performance Overrides */
@@ -360,6 +357,14 @@ html.performance-mode *:after {
   -webkit-backdrop-filter: none !important;
 }
 
+html.no-animations::before,
+html.no-animations body,
+html.no-animations #root,
+html.no-animations body::before,
+html.no-animations body::after,
+html.no-animations #root::before,
+html.no-animations #root::after,
+html.performance-mode::before,
 html.performance-mode body,
 html.performance-mode #root,
 html.performance-mode body::before,
@@ -367,6 +372,7 @@ html.performance-mode body::after,
 html.performance-mode #root::before,
 html.performance-mode #root::after {
   animation: none !important;
+  transition: none !important;
 }
 
 html.no-animations .material-symbols-outlined {
@@ -428,10 +434,35 @@ html.no-animations .bg-theme-sidebar {
   clip-path: polygon(66.66% 0, 100% 0, 100% 100%, 66.66% 100%);
 }
 
-html.simplified-ui * {
+html.simplified-ui *,
+html.simplified-ui *:before,
+html.simplified-ui *:after {
   box-shadow: none !important;
   text-shadow: none !important;
   background-image: none !important; /* Removes complex gradients */
+  filter: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.simplified-ui::before,
+html.simplified-ui body::before,
+html.simplified-ui body::after,
+html.simplified-ui #root::before,
+html.simplified-ui #root::after,
+html.simplified-ui .blur-2xl,
+html.simplified-ui .blur-3xl,
+html.simplified-ui .blur-\[40px\],
+html.simplified-ui .blur-\[80px\],
+html.simplified-ui .blur-\[100px\],
+html.simplified-ui .blur-\[120px\] {
+  display: none !important;
+}
+
+html.simplified-ui .glass-panel,
+html.simplified-ui .bg-theme-card,
+html.simplified-ui .bg-theme-sidebar {
+  background-color: var(--card) !important;
 }
 
 /* Light Theme Shadows (Multi-layered as requested) */
@@ -467,7 +498,6 @@ html.liquid-glass .glass-panel {
     inset 0 1px 1px 0 rgba(255, 255, 255, 0.1),
     0 10px 30px -10px rgba(0, 0, 0, 0.5);
   border: 1px solid var(--border);
-  will-change: transform, opacity;
 }
 
 html.liquid-glass body::before {

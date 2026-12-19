@@ -4,37 +4,44 @@ import { RARITY_LABELS } from '../../data/achievementsData';
 import confetti from '../../utils/confetti';
 
 function AchievementAwardModal({ achievement, onClose }: { achievement: any, onClose: () => void }) {
-  if (!achievement) return null;
-
   useEffect(() => {
-    if (achievement.isUnlocked !== false) {
-      // Play confetti when opened (only if unlocked or just unlocked)
-      const duration = 3 * 1000;
-      const end = Date.now() + duration;
+    if (!achievement || achievement.isUnlocked === false) return;
+    // Play confetti when opened (only if unlocked or just unlocked)
+    const duration = 3 * 1000;
+    const end = Date.now() + duration;
+    let rafId: number | null = null;
+    let cancelled = false;
 
-      const frame = () => {
-        confetti({
-          particleCount: 5,
-          angle: 60,
-          spread: 55,
-          origin: { x: 0 },
-          colors: [achievement.displayColor || achievement.color || '#ffffff', '#ffffff', '#aaaaaa']
-        });
-        confetti({
-          particleCount: 5,
-          angle: 120,
-          spread: 55,
-          origin: { x: 1 },
-          colors: [achievement.displayColor || achievement.color || '#ffffff', '#ffffff', '#aaaaaa']
-        });
+    const frame = () => {
+      if (cancelled) return;
+      confetti({
+        particleCount: 5,
+        angle: 60,
+        spread: 55,
+        origin: { x: 0 },
+        colors: [achievement.displayColor || achievement.color || '#ffffff', '#ffffff', '#aaaaaa']
+      });
+      confetti({
+        particleCount: 5,
+        angle: 120,
+        spread: 55,
+        origin: { x: 1 },
+        colors: [achievement.displayColor || achievement.color || '#ffffff', '#ffffff', '#aaaaaa']
+      });
 
-        if (Date.now() < end) {
-          requestAnimationFrame(frame);
-        }
-      };
-      frame();
-    }
+      if (Date.now() < end) {
+        rafId = requestAnimationFrame(frame);
+      }
+    };
+    frame();
+
+    return () => {
+      cancelled = true;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
   }, [achievement]);
+
+  if (!achievement) return null;
 
   const isUnlocked = achievement.isUnlocked !== false;
   const isNewlyUnlocked = achievement.isUnlocked === undefined; // when passed from App.tsx it doesn't have isUnlocked

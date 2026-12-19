@@ -16,6 +16,7 @@ interface Props {
   total: number;
   children?: React.ReactNode;
   key?: string | number;
+  index?: number;
 }
 
 function DisciplineCard({
@@ -28,7 +29,8 @@ function DisciplineCard({
   percentage,
   completed,
   total,
-  children
+  children,
+  index = 0
 }: Props) {
   const streak = calculateStreak(discipline.history);
 
@@ -125,11 +127,11 @@ function DisciplineCard({
     return (
       <motion.div
         layout
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
-        className={`rounded-3xl flex flex-col transition-all duration-300 border border-theme-border/50 overflow-hidden relative group ${
+        exit={{ opacity: 0, scale: 0.96 }}
+        transition={{ delay: Math.min(index * 0.04, 0.24), duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+        className={`rounded-3xl flex flex-col transition-colors duration-300 border border-theme-border/50 overflow-hidden relative group ${
           !isCollapsed ? 'ring-1 ring-theme-accent/30 bg-theme-card shadow-2xl z-10' : 'bg-theme-card shadow-sm hover:shadow-md hover:border-theme-border/80'
         }`}
       >
@@ -250,11 +252,11 @@ function DisciplineCard({
   return (
     <motion.div
       layout
-      initial={{ opacity: 0, y: -10 }}
+      initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 10 }}
-      transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
-      className={`transition-all duration-300 relative group bg-theme-card border border-theme-border/50 rounded-2xl overflow-hidden shadow-sm hover:shadow-md ${!isCollapsed ? 'ring-1 ring-theme-accent/30 z-10 shadow-lg' : ''}`}
+      exit={{ opacity: 0, y: 8 }}
+      transition={{ delay: Math.min(index * 0.04, 0.24), duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+      className={`transition-colors duration-300 relative group bg-theme-card border border-theme-border/50 rounded-2xl overflow-hidden shadow-sm hover:shadow-md ${!isCollapsed ? 'ring-1 ring-theme-accent/30 z-10 shadow-lg' : ''}`}
     >
       <div 
         className="px-6 py-5 flex flex-col md:flex-row md:items-center gap-4 cursor-pointer"

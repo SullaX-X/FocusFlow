@@ -82,6 +82,12 @@ function ThemeAccordion({ theme, d, onUpdateTask, setSelectedTask, startFocus }:
     }
   }, [isAllDone]);
 
+  useEffect(() => {
+    if (isOpen) {
+      rowVirtualizer.measure();
+    }
+  }, [isOpen, theme.tasks.length, rowVirtualizer]);
+
   return (
     <div className="border border-theme-border rounded-xl overflow-hidden mb-3">
       <button 
@@ -145,7 +151,9 @@ function ThemeAccordion({ theme, d, onUpdateTask, setSelectedTask, startFocus }:
           } else if (e.key === ' ') {
             e.preventDefault();
             onUpdateTask(d.id, theme.id, task.id, { status: task.status === 'done' ? 'plan' : 'done' });
-          } else if (e.key.toLowerCase() === 'f') {
+          } else if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            e.stopPropagation();
             if (startFocus) startFocus(task);
           }
         }}
@@ -208,20 +216,6 @@ function Disciplines({ disciplines, toggleDay, addDiscipline, deleteDiscipline, 
   const [filterMode, setFilterMode] = useState<'all' | 'progress' | 'done'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set(disciplines.map((d: any) => d.id)));
-
-  // Sync collapsedIds when disciplines change (for new ones)
-  useEffect(() => {
-    setCollapsedIds(prev => {
-      const next = new Set(prev);
-      disciplines.forEach((d: any) => {
-        if (!next.has(d.id) && !prev.has(d.id)) { // only add if truly new
-           // Wait, if I add here it will collapse newly added. 
-           // But user said "all collapsed by default".
-        }
-      });
-      return next;
-    });
-  }, [disciplines.length]);
 
   const toggleCollapse = (id: string) => {
     setCollapsedIds(prev => {
@@ -350,7 +344,7 @@ function Disciplines({ disciplines, toggleDay, addDiscipline, deleteDiscipline, 
 
       <div className={viewMode === 'grid' ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-8" : "flex flex-col gap-3"}>
         <AnimatePresence mode="popLayout">
-          {filteredDisciplines.map((d: Discipline) => {
+          {filteredDisciplines.map((d: Discipline, idx: number) => {
             const { completed, total } = getDisciplineProgress(d);
             const percentage = total > 0 ? (completed / total) * 100 : 0;
             const isCollapsed = collapsedIds.has(d.id);
@@ -358,6 +352,7 @@ function Disciplines({ disciplines, toggleDay, addDiscipline, deleteDiscipline, 
             return (
               <DisciplineCard
                 key={d.id}
+                index={idx}
                 discipline={d}
                 viewMode={viewMode}
                 isCollapsed={isCollapsed}
@@ -439,13 +434,24 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
   const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  useEffect(() => {
+    setUrl(task.contentUrl || '');
+    setQuizQuestions(task.quiz || []);
+    setQuizStatus({});
+    setErrorMsg('');
+  }, [task.id]);
+
+  useEffect(() => {
+    setQuizQuestions(task.quiz || []);
+  }, [task.quiz]);
+
   const handleSummarize = async () => {
     if (!url) return;
     setErrorMsg('');
     setIsSummarizing(true);
     try {
       const provider = localStorage.getItem('focusmoon_ai_provider') || 'gemini';
-      const apiKey = provider === 'openai' ? localStorage.getItem('focusmoon_openai_key') : localStorage.getItem('focusmoon_gemini_key');
+      const apiKey = (provider === 'openai' ? localStorage.getItem('focusmoon_openai_key') : localStorage.getItem('focusmoon_gemini_key')) || '';
       
       const prompt = `Ты — эксперт по глубокому обучению. Сделай структурированный и качественный конспект для следующего контента (текст или ссылка). 
 Если это ссылка на видео или статью, и ты не можешь её открыть, проанализируй тему по URL или названию. 
@@ -473,7 +479,7 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
     setIsGeneratingQuiz(true);
     try {
       const provider = localStorage.getItem('focusmoon_ai_provider') || 'gemini';
-      const apiKey = provider === 'openai' ? localStorage.getItem('focusmoon_openai_key') : localStorage.getItem('focusmoon_gemini_key');
+      const apiKey = (provider === 'openai' ? localStorage.getItem('focusmoon_openai_key') : localStorage.getItem('focusmoon_gemini_key')) || '';
 
       const prompt = `Составь 3 коротких вопроса для проверки знаний по тексту: "${task.summary}". Отвечай строго в формате JSON, без маркдауна и блоков кода: {"questions": ["вопрос 1", "вопрос 2", "вопрос 3"]}`;
       
@@ -731,24 +737,27 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
   const colors = ['#494bd6', '#4de082', '#ffb783', '#ec4899', '#8b5cf6', '#eab308', '#14b8a6', '#f97316'];
 
   const handleGenerate = async () => {
-    if (!name) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) return;
     setErrorMsg('');
     setIsGenerating(true);
     isCancelledRef.current = false;
     try {
       const provider = localStorage.getItem('focusmoon_ai_provider') || 'gemini';
-      const apiKey = provider === 'openai' ? localStorage.getItem('focusmoon_openai_key') : localStorage.getItem('focusmoon_gemini_key');
+      const apiKey = (provider === 'openai' ? localStorage.getItem('focusmoon_openai_key') : localStorage.getItem('focusmoon_gemini_key')) || '';
 
-      const prompt = `Создай план обучения по теме "${name}" (уровень: Средний, 30 минут в день). Выдай ответ строго в формате JSON без маркдауна. Формат: {"themes": [{"name": "название темы", "tasks": [{"title": "задача", "description": "описание", "energy": "high"}]}]}`;
+      const prompt = `Создай план обучения по теме "${trimmedName}" (уровень: Средний, 30 минут в день). Выдай ответ строго в формате JSON без маркдауна. Формат: {"themes": [{"name": "название темы", "tasks": [{"title": "задача", "description": "описание", "energy": "high"}]}]}`;
 
       const resData = await generateContent(prompt, apiKey);
       if (isCancelledRef.current) return;
       if (resData && resData.themes) {
+        const newDiscId = isEditing ? initialData.id : Math.random().toString(36).substr(2, 9);
         const generatedThemes = resData.themes.map((t: any, idx: number) => ({
           id: `theme_${idx}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
           name: t.name,
           tasks: (t.tasks || []).map((task: any, tIdx: number) => ({
             id: `task_${idx}_${tIdx}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+            disciplineId: newDiscId,
             title: task.title,
             description: task.description,
             status: 'plan',
@@ -759,17 +768,17 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
 
         if (isEditing) {
           onEdit({
-            name,
-            description: description || `AI Сгенерированный план: ${name}`,
+            name: trimmedName,
+            description: description || `AI Сгенерированный план: ${trimmedName}`,
             icon,
             color,
             themes: [...(initialData.themes || []), ...generatedThemes]
           });
         } else {
           onAdd({
-            id: Math.random().toString(36).substr(2, 9),
-            name,
-            description: description || `AI Сгенерированный план: ${name}`,
+            id: newDiscId,
+            name: trimmedName,
+            description: description || `AI Сгенерированный план: ${trimmedName}`,
             icon,
             color,
             history: {},

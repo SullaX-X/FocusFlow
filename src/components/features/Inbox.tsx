@@ -28,30 +28,52 @@ const Inbox = React.memo(function Inbox({ isOpen, onClose }: { isOpen: boolean; 
   const loadItems = async () => {
     try {
       const saved = localStorage.getItem('focusmoon_inbox');
-      if (saved) {
-        if (saved.startsWith('ENC:')) {
-          const password = localStorage.getItem('focusmoon_inbox_password');
-          if (password) {
-            const decrypted = await decryptText(saved, password);
-            setItems(JSON.parse(decrypted));
-            setIsLocked(false);
-          } else {
-            setIsLocked(true);
-          }
-        } else {
-          setItems(JSON.parse(saved));
-          setIsLocked(false);
+      if (!saved) {
+        setItems([]);
+        setIsLocked(false);
+        return;
+      }
+      if (saved.startsWith('ENC:')) {
+        const password = localStorage.getItem('focusmoon_inbox_password');
+        if (!password) {
+          setItems([]);
+          setIsLocked(true);
+          return;
         }
+        const decrypted = await decryptText(saved, password);
+        if (decrypted.startsWith('Locked (')) {
+          setItems([]);
+          setIsLocked(true);
+          return;
+        }
+        const parsed = JSON.parse(decrypted);
+        setItems(Array.isArray(parsed) ? parsed : []);
+        setIsLocked(false);
+      } else {
+        const parsed = JSON.parse(saved);
+        setItems(Array.isArray(parsed) ? parsed : []);
+        setIsLocked(false);
       }
     } catch (e) {
       console.warn('Load inbox error:', e);
+      const saved = localStorage.getItem('focusmoon_inbox');
+      if (saved && saved.startsWith('ENC:')) {
+        setItems([]);
+        setIsLocked(true);
+      }
     }
   };
 
   useEffect(() => {
     if (isOpen) {
       loadItems();
-      setTimeout(() => inputRef.current?.focus(), 100);
+      const focusTimer = setTimeout(() => inputRef.current?.focus(), 100);
+      const handleInboxUpdated = () => loadItems();
+      window.addEventListener('focusmoon_inbox_updated', handleInboxUpdated);
+      return () => {
+        clearTimeout(focusTimer);
+        window.removeEventListener('focusmoon_inbox_updated', handleInboxUpdated);
+      };
     }
   }, [isOpen]);
 
@@ -68,14 +90,36 @@ const Inbox = React.memo(function Inbox({ isOpen, onClose }: { isOpen: boolean; 
 
   const addItem = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim()) return;
+    if (isLocked || !text.trim()) return;
+    const rawText = text.trim();
+    let cleanText = rawText;
+    const metadata: NonNullable<InboxItem['metadata']> = {};
+
+    const dateMatch = rawText.match(/@(\S+)/);
+    if (dateMatch) {
+      metadata.date = dateMatch[1].replace(/_/g, ' ');
+      cleanText = cleanText.replace(dateMatch[0], '');
+    } else {
+      metadata.date = new Date().toLocaleDateString('ru-RU');
+    }
+
+    const energyMatch = rawText.match(/#(\S+)/);
+    if (energyMatch) {
+      metadata.energy = energyMatch[1].replace(/_/g, ' ');
+      cleanText = cleanText.replace(energyMatch[0], '');
+    }
+
+    const categoryMatch = rawText.match(/!(\S+)/);
+    if (categoryMatch) {
+      metadata.category = categoryMatch[1].replace(/_/g, ' ');
+      cleanText = cleanText.replace(categoryMatch[0], '');
+    }
+
     const newItem: InboxItem = {
       id: Math.random().toString(36).substr(2, 9),
-      text: text.trim(),
+      text: cleanText.trim() || rawText,
       createdAt: new Date().toISOString(),
-      metadata: {
-        date: new Date().toLocaleDateString('ru-RU')
-      }
+      metadata
     };
     saveItems([newItem, ...items]);
     setText('');
@@ -169,12 +213,14 @@ const Inbox = React.memo(function Inbox({ isOpen, onClose }: { isOpen: boolean; 
                   ref={inputRef}
                   type="text"
                   value={text}
+                  disabled={isLocked}
                   onChange={e => setText(e.target.value)}
                   placeholder="Запишите что-нибудь..."
                   className="w-full bg-theme-bg border-2 border-theme-border/50 text-theme-text rounded-2xl px-6 py-4 outline-none focus:border-theme-accent transition-all text-sm pr-12"
                 />
                 <button 
                   type="submit"
+                  disabled={isLocked}
                   className="absolute right-2 top-1/2 -translate-y-1/2 w-10 h-10 bg-theme-accent text-text-on-accent rounded-xl flex items-center justify-center shadow-lg shadow-theme-accent/20 hover:scale-105 active:scale-95 transition-all"
                 >
                   <span className="material-symbols-outlined">add</span>

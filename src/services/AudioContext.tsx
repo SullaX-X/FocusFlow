@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useRef, useEffect } from 'react';
+import React, { createContext, useContext, useState, useRef, useCallback, useMemo } from 'react';
 interface AudioContextType {
   activeSounds: Record<string, { volume: number, isPlaying: boolean, waveform?: string }>;
   setSoundWaveform: (id: string, waveform: string) => void;
@@ -35,9 +35,9 @@ export const sounds: SoundOption[] = [
   { id: 'birds', name: 'Пение птиц', type: 'synth', category: 'Природа' },
   { id: 'tibetan_birds', name: 'Тибетская флейта и птицы', type: 'synth', category: 'Природа', dustRequired: 400 },
   { id: 'morning_birds', name: 'Утренние песни птиц', type: 'file', url: '/assets/audio/Morning bird songs.mp3', category: 'Природа', dustRequired: 600 },
-  { id: 'nightingale', name: 'Соловей', type: 'file', url: '/assets/audio/cuckoo.mp3', category: 'Природа', dustRequired: 800 },
+  { id: 'nightingale', name: 'Соловей', type: 'file', url: '/assets/audio/Nightingale.mp3', category: 'Природа', dustRequired: 800 },
   { id: 'birds_mountain', name: 'Песни птиц в горах', type: 'file', url: '/assets/audio/Bird songs in the mountains.mp3', category: 'Природа', dustRequired: 1000 },
-  { id: 'cuckoo', name: 'Кукушка', type: 'file', url: '/assets/audio/Nightingale.mp3', category: 'Природа', dustRequired: 1500 },
+  { id: 'cuckoo', name: 'Кукушка', type: 'file', url: '/assets/audio/cuckoo.mp3', category: 'Природа', dustRequired: 1500 },
   { id: 'minecraft', name: 'Minecraft (Генеративная)', type: 'synth', category: 'Музыка', dustRequired: 500 },
   { id: 'river_piano', name: 'Река и фортепиано', type: 'synth', category: 'Музыка', dustRequired: 1200 },
   { id: 'sea_piano_flute', name: 'Море, фортепиано и флейта', type: 'synth', category: 'Музыка', dustRequired: 2000 },
@@ -56,13 +56,16 @@ import { AudioEngine } from "../services/AudioEngine";
 const engine = new AudioEngine();
 export function AudioProvider({ children }: { children: React.ReactNode }) {
   const [activeSounds, setActiveSounds] = useState<Record<string, { volume: number, isPlaying: boolean, waveform?: string }>>({});
-  const toggleSound = (soundId: string) => {
-    const current = activeSounds[soundId] || { volume: 0.5, isPlaying: false, waveform: 'sine' };
+  const activeSoundsRef = useRef(activeSounds);
+  activeSoundsRef.current = activeSounds;
+
+  const toggleSound = useCallback((soundId: string) => {
+    const current = activeSoundsRef.current[soundId] || { volume: 0.5, isPlaying: false, waveform: 'sine' };
     const newIsPlaying = !current.isPlaying;
     
     if (newIsPlaying) {
       const soundDef = sounds.find(s => s.id === soundId);
-      engine.play(soundId, current.volume, { waveform: current.waveform, type: soundDef?.type, url: (soundDef as any)?.url });
+      engine.play(soundId, current.volume, { waveform: current.waveform, type: soundDef?.type, url: soundDef?.url });
     } else {
       engine.stop(soundId);
     }
@@ -74,11 +77,12 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         isPlaying: newIsPlaying
       }
     }));
-  };
-  const setSoundWaveform = (soundId: string, waveform: string) => {
-    const current = activeSounds[soundId] || { volume: 0.5, isPlaying: false, waveform: 'sine' };
+  }, []);
+
+  const setSoundWaveform = useCallback((soundId: string, waveform: string) => {
+    const current = activeSoundsRef.current[soundId] || { volume: 0.5, isPlaying: false, waveform: 'sine' };
     if (current.isPlaying) {
-      engine.setWaveform(soundId, waveform as any);
+      engine.setWaveform(soundId, waveform as OscillatorType);
     }
     setActiveSounds(prev => ({
       ...prev,
@@ -87,9 +91,10 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         waveform
       }
     }));
-  };
-  const setSoundVolume = (soundId: string, volume: number) => {
-    const current = activeSounds[soundId] || { volume: 0.5, isPlaying: false };
+  }, []);
+
+  const setSoundVolume = useCallback((soundId: string, volume: number) => {
+    const current = activeSoundsRef.current[soundId] || { volume: 0.5, isPlaying: false };
     if (current.isPlaying) {
       engine.setVolume(soundId, volume);
     }
@@ -100,19 +105,26 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         volume
       }
     }));
-  };
-  const stopAll = () => {
+  }, []);
+
+  const stopAll = useCallback(() => {
     engine.stopAll();
     setActiveSounds(prev => {
-      const newState = { ...prev };
-      Object.keys(newState).forEach(key => {
-        newState[key].isPlaying = false;
+      const newState: Record<string, { volume: number, isPlaying: boolean, waveform?: string }> = {};
+      Object.keys(prev).forEach(key => {
+        newState[key] = { ...prev[key], isPlaying: false };
       });
       return newState;
     });
-  };
+  }, []);
+
+  const value = useMemo(
+    () => ({ activeSounds, toggleSound, setSoundVolume, setSoundWaveform, stopAll }),
+    [activeSounds, toggleSound, setSoundVolume, setSoundWaveform, stopAll]
+  );
+
   return (
-    <AudioContext.Provider value={{ activeSounds, toggleSound, setSoundVolume, setSoundWaveform, stopAll }}>
+    <AudioContext.Provider value={value}>
       {children}
     </AudioContext.Provider>
   );

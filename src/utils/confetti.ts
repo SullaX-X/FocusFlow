@@ -19,4 +19,20 @@ if (typeof document !== 'undefined') {
   });
 }
 
-export default myConfetti;
+const safeConfetti: any = (options?: any) => {
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement;
+    if (root.classList.contains('no-animations') || root.classList.contains('performance-mode')) {
+      return null;
+    }
+  }
+  return myConfetti(options);
+};
+
+safeConfetti.reset = () => {
+  if (myConfetti && typeof myConfetti.reset === 'function') {
+    myConfetti.reset();
+  }
+};
+
+export default safeConfetti;

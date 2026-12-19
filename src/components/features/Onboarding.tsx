@@ -30,7 +30,7 @@ function Onboarding({ onComplete }: { onComplete: (discipline?: Discipline) => v
       if (aiProvider === 'openai' && openaiKey.trim()) {
         localStorage.setItem('focusmoon_openai_key', openaiKey.trim());
         localStorage.setItem('focusmoon_openai_url', openaiUrl.trim() || 'https://api.openai.com/v1');
-        localStorage.setItem('focusmoon_openai_model', openaiModel.trim() || 'google/gemini-1.5-flash-latest');
+        localStorage.setItem('focusmoon_openai_model', openaiModel.trim() || 'google/gemini-2.5-flash');
       }
     }
     setSlide(slide + 1);
@@ -58,11 +58,14 @@ function Onboarding({ onComplete }: { onComplete: (discipline?: Discipline) => v
       const resData = await generateContent(prompt, savedKey);
       
       if (resData && resData.themes) {
+        const trimmedGoal = goal.trim();
+        const newDiscId = Math.random().toString(36).substr(2, 9);
         const generatedThemes = resData.themes.map((t: any, idx: number) => ({
           id: `theme_${idx}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
           name: t.name,
           tasks: (t.tasks || []).map((task: any, tIdx: number) => ({
             id: `task_${idx}_${tIdx}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+            disciplineId: newDiscId,
             title: task.title,
             description: task.description,
             status: 'plan',
@@ -72,8 +75,8 @@ function Onboarding({ onComplete }: { onComplete: (discipline?: Discipline) => v
         }));
 
         const newDiscipline: Discipline = {
-          id: Math.random().toString(36).substr(2, 9),
-          name: goal,
+          id: newDiscId,
+          name: trimmedGoal,
           description: 'Моя главная цель на этот месяц',
           icon: 'target',
           color: '#494bd6',

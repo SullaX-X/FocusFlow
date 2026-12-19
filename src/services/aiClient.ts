@@ -1,3 +1,25 @@
+function extractJson(rawText: string): any {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const objectMatch = cleaned.match(/\{[\s\S]*\}/);
+    if (objectMatch) {
+      return JSON.parse(objectMatch[0]);
+    }
+    const arrayMatch = cleaned.match(/\[[\s\S]*\]/);
+    if (arrayMatch) {
+      return JSON.parse(arrayMatch[0]);
+    }
+    throw new SyntaxError('No valid JSON found in AI response');
+  }
+}
+
 export async function generateContent(prompt: string, apiKey: string) {
   if (!apiKey || apiKey.toLowerCase() === 'test') {
     // Mock responses for testing
@@ -51,7 +73,7 @@ export async function generateContent(prompt: string, apiKey: string) {
 
   if (provider === 'openai') {
     const baseUrl = localStorage.getItem('focusmoon_openai_url') || 'https://api.openai.com/v1';
-    const model = localStorage.getItem('focusmoon_openai_model') || 'google/gemini-1.5-flash-latest';
+    const model = localStorage.getItem('focusmoon_openai_model') || 'google/gemini-2.5-flash';
     const openAiKey = localStorage.getItem('focusmoon_openai_key') || apiKey;
 
     // Clean up base URL and ensure it points to the right endpoint
@@ -60,19 +82,32 @@ export async function generateContent(prompt: string, apiKey: string) {
       finalUrl += '/chat/completions';
     }
 
-    const response = await fetch(finalUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${openAiKey}`,
-        'HTTP-Referer': window.location.origin,
-        'X-Title': 'Focus Moon',
-      },
-      body: JSON.stringify({
-        model: model,
-        messages: [{ role: "system", content: "You must always output valid JSON without any markdown formatting like ```json ... ```. Just raw JSON." }, { role: "user", content: prompt }]
-      })
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    let response: Response;
+    try {
+      response = await fetch(finalUrl, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${openAiKey}`,
+          'HTTP-Referer': window.location.origin,
+          'X-Title': 'Focus Moon',
+        },
+        body: JSON.stringify({
+          model: model,
+          messages: [{ role: "system", content: "You must always output valid JSON without any markdown formatting like ```json ... ```. Just raw JSON." }, { role: "user", content: prompt }]
+        })
+      });
+    } catch (e: any) {
+      if (e?.name === 'AbortError') {
+        throw new Error('Превышено время ожидания ответа от ИИ (30 сек). Попробуйте еще раз.');
+      }
+      throw e;
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
@@ -92,16 +127,10 @@ export async function generateContent(prompt: string, apiKey: string) {
       throw new Error('AI response is empty (no choices found)');
     }
 
-    let rawText = data.choices[0].message.content.trim();
-    
-    // Robust JSON extraction
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      rawText = jsonMatch[0];
-    }
+    const rawText = (data.choices[0].message?.content || '').trim();
     
     try {
-      return JSON.parse(rawText);
+      return extractJson(rawText);
     } catch (e) {
       console.error('Failed to parse AI response:', rawText);
       throw new Error('Не удалось обработать ответ от ИИ (ошибка формата)');
@@ -109,22 +138,35 @@ export async function generateContent(prompt: string, apiKey: string) {
   }
 
   // Fallback / Default Gemini API
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${apiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
   
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      contents: [{
-        parts: [{ text: prompt }]
-      }],
-      generationConfig: {
-        responseMimeType: "application/json"
-      }
-    })
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30000);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        contents: [{
+          parts: [{ text: prompt }]
+        }],
+        generationConfig: {
+          responseMimeType: "application/json"
+        }
+      })
+    });
+  } catch (e: any) {
+    if (e?.name === 'AbortError') {
+      throw new Error('Превышено время ожидания ответа от Gemini (30 сек). Попробуйте еще раз.');
+    }
+    throw e;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
@@ -141,16 +183,10 @@ export async function generateContent(prompt: string, apiKey: string) {
     throw new Error('AI response is empty (no candidates found)');
   }
 
-  let rawText = data.candidates[0].content.parts[0].text;
-  
-  // Robust JSON extraction for Gemini too
-  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-  if (jsonMatch) {
-    rawText = jsonMatch[0];
-  }
+  const rawText = data.candidates[0]?.content?.parts?.[0]?.text || '';
 
   try {
-    return JSON.parse(rawText);
+    return extractJson(rawText);
   } catch (e) {
     console.error('Failed to parse Gemini response:', rawText);
     throw new Error('Не удалось обработать ответ от Gemini (ошибка формата)');

@@ -11,7 +11,7 @@ import { syncService } from '../../services/SyncService';
 import confetti from '../../utils/confetti';
 
 const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?: (s: any) => void }) => {
-  const { theme, setTheme, themes, previewTheme, setPreviewTheme } = useTheme();
+  const { theme, setTheme, themes, previewTheme, setPreviewTheme, performanceMode } = useTheme();
 
   
   const [selectedAchievement, setSelectedAchievement] = useState<any>(null);
@@ -95,13 +95,14 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
   }, []);
 
     const handlePromoCode = () => {
-    if (AccessManager.validateCode(promoCode)) {
+    const trimmedCode = promoCode.trim();
+    if (AccessManager.validateCode(trimmedCode)) {
       setPromoStatus('success');
       setPromoCode('');
       setTimeout(() => setPromoStatus(null), 5000);
-    } else if (promoCode === '1000000' || promoCode.toLowerCase() === 'million') {
+    } else if (trimmedCode === '1000000' || trimmedCode.toLowerCase() === 'million') {
       if (updateStats) {
-        updateStats({ focusDust: (stats?.focusDust || 0) + 1000000 });
+        updateStats((prev: any) => ({ ...prev, focusDust: (prev?.focusDust || 0) + 1000000 }));
       }
       setPromoStatus('success_dust');
       setPromoCode('');
@@ -119,8 +120,10 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
 
   const handleNameSave = () => {
     setIsEditingName(false);
-    if (updateStats) {
-      updateStats({ userName: tempName });
+    const trimmed = tempName.trim();
+    setTempName(trimmed || stats?.userName || 'Гость');
+    if (updateStats && trimmed) {
+      updateStats({ userName: trimmed });
     }
   };
 
@@ -195,9 +198,10 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
           </div>
         ) : (
           <div className="flex flex-col md:flex-row items-center md:items-start gap-8 relative z-10">
-             <motion.div 
-               initial={{ scale: 0.9, opacity: 0 }}
+             <motion.div
+               initial={performanceMode ? false : { scale: 0.92, opacity: 0 }}
                animate={{ scale: 1, opacity: 1 }}
+               transition={{ duration: performanceMode ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
                className="relative group"
              >
                 <div className="absolute -inset-2 bg-gradient-to-tr from-theme-accent to-transparent rounded-full blur-md opacity-20 group-hover:opacity-40 transition duration-700"></div>
@@ -228,7 +232,7 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
                     />
                   ) : (
                     <h2 
-                      onClick={() => setIsEditingName(true)}
+                      onClick={() => { setTempName(user?.displayName || stats?.userName || 'Гость'); setIsEditingName(true); }}
                       className="text-3xl font-black text-theme-text tracking-tighter truncate cursor-pointer hover:text-theme-accent transition-colors flex items-center gap-3 group/name"
                     >
                       {user?.displayName || stats?.userName || 'Гость'}
@@ -237,7 +241,7 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
                   )}
                 </div>
                 <p className="text-theme-muted text-sm font-medium opacity-60">
-                  {user ? user.email : 'Senior Focus Architect • Focus Moon v2.9 High-End Edition'}
+                  {user ? user.email : 'Senior Focus Architect • Focus Moon v2.10 High-End Edition'}
                 </p>
                 <div className="flex items-center justify-center md:justify-start gap-4 pt-2">
                    <div className="flex items-center gap-1.5 px-3 py-1 bg-theme-card/50 border border-theme-border/50 rounded-full">
@@ -324,15 +328,15 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
              return (
                <motion.div
                  key={t.id}
-                 initial={{ opacity: 0, y: 20 }}
+                 initial={performanceMode ? false : { opacity: 0, y: 14 }}
                  animate={{ opacity: 1, y: 0 }}
-                 transition={{ delay: idx * 0.05 }}
+                 transition={{ delay: performanceMode ? 0 : Math.min(idx * 0.025, 0.3), duration: performanceMode ? 0 : 0.3, ease: [0.22, 1, 0.36, 1] }}
                  onClick={() => {
                    if (!isPreviewing) {
                      setPreviewTheme(t.id as any);
                    }
                  }}
-                 className={`group relative flex flex-col rounded-2xl border transition-all duration-500 will-change-transform bg-theme-card/30 overflow-hidden cursor-pointer ${
+                 className={`group relative flex flex-col rounded-2xl border transition-colors duration-300 bg-theme-card/30 overflow-hidden cursor-pointer ${
                    purchasingTheme === t.id ? 'scale-105 opacity-80' : 'scale-100 opacity-100'
                  } ${
                    (isSelected || isPreviewing)
@@ -393,6 +397,7 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
+                            if (purchasingTheme) return;
                             if (focusDust >= (t.dustRequired || 0) || isPremium) {
                               setPurchasingTheme(t.id);
                               
@@ -410,16 +415,18 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
                               });
 
                               setTimeout(() => {
-                                if (updateStats && !isPremium) {
-                                  const newUnlocked = [...(stats?.unlockedThemes || []), t.id];
-                                  updateStats({
-                                    focusDust: focusDust - (t.dustRequired || 0),
-                                    unlockedThemes: newUnlocked
-                                  });
-                                } else if (updateStats && isPremium) {
-                                  const newUnlocked = [...(stats?.unlockedThemes || []), t.id];
-                                  updateStats({
-                                    unlockedThemes: newUnlocked
+                                if (updateStats) {
+                                  const required = t.dustRequired || 0;
+                                  updateStats((prev: any) => {
+                                    const prevDust = prev?.focusDust || 0;
+                                    const prevUnlocked = prev?.unlockedThemes || [];
+                                    if (prevUnlocked.includes(t.id)) return prev;
+                                    if (!isPremium && prevDust < required) return prev;
+                                    return {
+                                      ...prev,
+                                      focusDust: isPremium ? prevDust : prevDust - required,
+                                      unlockedThemes: Array.from(new Set([...prevUnlocked, t.id]))
+                                    };
                                   });
                                 }
                                 setTheme(t.id as any);
@@ -506,7 +513,7 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
                         key={ach.id} 
                         onClick={() => setSelectedAchievement({ ...ach, displayColor, isThemeTinted: isUnlocked, isUnlocked, progress, progressPercent })}
                         whileHover={isUnlocked ? { scale: 1.05, y: -5 } : {}}
-                        className={`relative flex flex-col items-center p-4 bg-theme-card/30 border rounded-3xl transition-all duration-500 ${isUnlocked ? 'cursor-pointer hover:bg-theme-card hover:shadow-xl' : 'opacity-80'}`}
+                        className={`relative flex flex-col items-center p-4 bg-theme-card/30 border rounded-3xl transition-colors duration-300 ${isUnlocked ? 'cursor-pointer hover:bg-theme-card hover:shadow-xl' : 'opacity-80'}`}
                         style={isUnlocked ? { borderColor: displayColor, boxShadow: `0 10px 30px -10px ${displayColor}40` } : { borderColor: 'var(--color-theme-border)' }}
                       >
                         <div 
@@ -606,12 +613,12 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
             { label: 'среднее / день', value: `${avgDaily}m`, icon: 'trending_up' },
             { label: 'индекс фокуса', value: `${totalMinutes > 0 ? Math.min(100, Math.round((totalMinutes / 60) * 1.5)) : 0}%`, icon: 'analytics', isAccent: true },
           ].map((item, idx) => (
-            <motion.div 
+            <motion.div
               key={idx}
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: 0.4 + idx * 0.1 }}
-              className="p-6 bg-theme-card/30 border border-theme-border/30 rounded-3xl space-y-3 group hover:bg-theme-card transition-all"
+              initial={performanceMode ? false : { opacity: 0, y: 14, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ delay: performanceMode ? 0 : 0.06 + idx * 0.045, duration: performanceMode ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+              className="p-6 bg-theme-card/30 border border-theme-border/30 rounded-3xl space-y-3 group hover:bg-theme-card transition-colors"
             >
                <div className="flex items-center justify-between">
                   <span className="text-[10px] uppercase tracking-[0.2em] text-theme-muted font-bold opacity-60">{item.label}</span>
@@ -625,9 +632,10 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
         {/* Focus Dust Display */}
         <div className="relative py-12 flex flex-col items-center justify-center overflow-hidden rounded-[3rem] bg-theme-card/20 border border-theme-border/30">
           <div className="absolute -inset-24 bg-theme-accent/5 blur-[120px] rounded-full animate-pulse"></div>
-          <motion.div 
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
+          <motion.div
+            initial={performanceMode ? false : { opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: performanceMode ? 0 : 0.18, duration: performanceMode ? 0 : 0.38, ease: [0.22, 1, 0.36, 1] }}
             className="text-center relative z-10"
           >
             <p className="text-[10px] md:text-[11px] uppercase tracking-[0.6em] text-theme-muted font-black opacity-40 mb-4">накоплено звездной пыли</p>

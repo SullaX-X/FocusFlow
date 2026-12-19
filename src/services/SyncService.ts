@@ -34,36 +34,86 @@ class SyncService {
   public merge(local: SyncData, remote: SyncData): SyncData {
     const merged: SyncData = { ...local };
 
-    // Stats Merge: Take highest dust/minutes
+    // Stats Merge: non-destructive union taking max metrics and deduplicating arrays/sessions
     if (remote.stats) {
-      const remoteDust = remote.stats.focusDust || 0;
-      const localDust = local.stats.focusDust || 0;
-      if (remoteDust > localDust) {
-        merged.stats = { ...remote.stats };
-      }
+      const lStats = local.stats || {};
+      const rStats = remote.stats;
+
+      const dailyMinutes: Record<string, number> = { ...(rStats.dailyMinutes || {}) };
+      Object.entries(lStats.dailyMinutes || {}).forEach(([k, v]) => {
+        dailyMinutes[k] = Math.max(Number(dailyMinutes[k]) || 0, Number(v) || 0);
+      });
+
+      const disciplineMinutes: Record<string, number> = { ...(rStats.disciplineMinutes || {}) };
+      Object.entries(lStats.disciplineMinutes || {}).forEach(([k, v]) => {
+        disciplineMinutes[k] = Math.max(Number(disciplineMinutes[k]) || 0, Number(v) || 0);
+      });
+
+      const sessionMap = new Map<string, any>();
+      (Array.isArray(rStats.sessions) ? rStats.sessions : []).forEach((s: any) => {
+        if (s?.id) sessionMap.set(s.id, s);
+      });
+      (Array.isArray(lStats.sessions) ? lStats.sessions : []).forEach((s: any) => {
+        if (s?.id) sessionMap.set(s.id, s);
+      });
+
+      const unlockedThemes = Array.from(new Set([
+        ...(Array.isArray(rStats.unlockedThemes) ? rStats.unlockedThemes : []),
+        ...(Array.isArray(lStats.unlockedThemes) ? lStats.unlockedThemes : []),
+      ]));
+
+      const unlockedSounds = Array.from(new Set([
+        ...(Array.isArray(rStats.unlockedSounds) ? rStats.unlockedSounds : []),
+        ...(Array.isArray(lStats.unlockedSounds) ? lStats.unlockedSounds : []),
+      ]));
+
+      const unlockedAchievements = Array.from(new Set([
+        ...(Array.isArray(rStats.unlockedAchievements) ? rStats.unlockedAchievements : []),
+        ...(Array.isArray(lStats.unlockedAchievements) ? lStats.unlockedAchievements : []),
+      ]));
+
+      merged.stats = {
+        ...rStats,
+        ...lStats,
+        focusDust: Math.max(Number(rStats.focusDust) || 0, Number(lStats.focusDust) || 0),
+        dailyMinutes,
+        disciplineMinutes,
+        sessions: Array.from(sessionMap.values()),
+        unlockedThemes,
+        unlockedSounds,
+        unlockedAchievements,
+        userName: lStats.userName !== undefined ? lStats.userName : rStats.userName,
+        weeklyGoal: lStats.weeklyGoal !== undefined ? lStats.weeklyGoal : rStats.weeklyGoal,
+        dailyGoal: lStats.dailyGoal !== undefined ? lStats.dailyGoal : rStats.dailyGoal,
+      };
     }
 
-    // Disciplines Merge: Merge by ID
-    if (remote.disciplines) {
+    // Disciplines Merge: Merge by ID and union history check-ins
+    if (Array.isArray(remote.disciplines)) {
       const mergedDisciplines = [...(local.disciplines || [])];
       remote.disciplines.forEach((rDisc) => {
         const index = mergedDisciplines.findIndex(lDisc => lDisc.id === rDisc.id);
         if (index === -1) {
           mergedDisciplines.push(rDisc);
         } else {
-          // If remote version/timestamp is newer? (Not implemented yet, but we'll assume remote is better if cloud exists)
-          // For now, just keep local for existing ones to avoid confusion
+          const lDisc = mergedDisciplines[index];
+          mergedDisciplines[index] = {
+            ...lDisc,
+            history: { ...(rDisc.history || {}), ...(lDisc.history || {}) },
+          };
         }
       });
       merged.disciplines = mergedDisciplines;
     }
 
-    // Inbox Merge
-    if (remote.inbox) {
+    // Inbox Merge: preserve encrypted strings safely
+    if (typeof local.inbox === 'string') {
+      merged.inbox = local.inbox;
+    } else if (remote.inbox) {
       const mergedInbox = Array.isArray(local.inbox) ? [...local.inbox] : [];
       if (Array.isArray(remote.inbox)) {
         remote.inbox.forEach(rItem => {
-          if (!mergedInbox.find(i => i.id === rItem.id)) {
+          if (rItem && !mergedInbox.find(i => i.id === rItem.id)) {
             mergedInbox.push(rItem);
           }
         });

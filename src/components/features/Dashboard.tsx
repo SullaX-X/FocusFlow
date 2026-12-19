@@ -151,14 +151,15 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
       </div>
 
       {suggestedTask ? (
-        <motion.div 
-          initial={{ opacity: 0, y: 10 }}
+        <motion.div
+          initial={performanceMode ? false : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          className="p-6 md:p-8 rounded-2xl mb-8 relative overflow-hidden transition-all duration-300 bg-theme-card border-2 border-theme-accent shadow-premium text-theme-text"
+          transition={{ duration: performanceMode ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+          className="p-6 md:p-8 rounded-2xl mb-8 relative overflow-hidden transition-colors duration-300 bg-theme-card border-2 border-theme-accent shadow-premium text-theme-text"
         >
           {/* Decorative effects for special themes */}
           {(isDimoonBase || isCyberPulse) && (
-            <div className="absolute inset-0 opacity-30 pointer-events-none" style={{ backgroundImage: `radial-gradient(1.5px 1.5px at 10% 20%, ${getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#FDE047'} 100%, transparent), radial-gradient(1px 1px at 40% 60%, #fff 100%, transparent), radial-gradient(2px 2px at 80% 30%, ${getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#FDE047'} 100%, transparent)`, backgroundSize: '100px 100px' }}></div>
+            <div className="absolute inset-0 opacity-30 pointer-events-none" style={{ backgroundImage: `radial-gradient(1.5px 1.5px at 10% 20%, var(--accent) 100%, transparent), radial-gradient(1px 1px at 40% 60%, #fff 100%, transparent), radial-gradient(2px 2px at 80% 30%, var(--accent) 100%, transparent)`, backgroundSize: '100px 100px' }}></div>
           )}
           
           <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
@@ -188,9 +189,10 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
           )}
         </motion.div>
       ) : (
-        <motion.div 
-          initial={{ opacity: 0, y: 10 }}
+        <motion.div
+          initial={performanceMode ? false : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: performanceMode ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
           className="glass-panel p-6 md:p-8 rounded-2xl mb-8 text-center"
         >
           <div className="w-16 h-16 bg-theme-border rounded-full flex items-center justify-center mx-auto mb-4">
@@ -202,7 +204,13 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 mb-10 overflow-visible">
-        <motion.div initial={performanceMode ? {} : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: performanceMode ? 0 : 0.1, duration: performanceMode ? 0 : 0.3 }} className="glass-panel p-6 rounded-2xl group hover:-translate-y-0.5 transition-transform will-change-transform">
+        <motion.div
+          initial={performanceMode ? false : { opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: performanceMode ? 0 : 0.04, duration: performanceMode ? 0 : 0.34, ease: [0.22, 1, 0.36, 1] }}
+          whileHover={performanceMode ? undefined : { y: -2 }}
+          className="glass-panel p-6 rounded-2xl group"
+        >
           <div className="flex items-center gap-4 mb-2">
             <div className="w-12 h-12 rounded-xl bg-theme-accent flex items-center justify-center text-text-on-accent shadow-accent">
               <span className="material-symbols-outlined text-3xl drop-shadow-md" style={{fontVariationSettings: "'FILL' 1"}}>{isDimoonBase ? 'stars' : 'local_fire_department'}</span>
@@ -214,7 +222,13 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
           </div>
         </motion.div>
         
-        <motion.div initial={performanceMode ? {} : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: performanceMode ? 0 : 0.15, duration: performanceMode ? 0 : 0.3 }} className="glass-panel p-6 rounded-2xl group hover:-translate-y-0.5 transition-transform">
+        <motion.div
+          initial={performanceMode ? false : { opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: performanceMode ? 0 : 0.09, duration: performanceMode ? 0 : 0.34, ease: [0.22, 1, 0.36, 1] }}
+          whileHover={performanceMode ? undefined : { y: -2 }}
+          className="glass-panel p-6 rounded-2xl group"
+        >
           <div className="flex items-center gap-4 mb-2">
             <div className="w-12 h-12 rounded-xl bg-theme-accent flex items-center justify-center text-text-on-accent shadow-accent">
               <span className="material-symbols-outlined text-3xl drop-shadow-md" style={{fontVariationSettings: "'FILL' 1"}}>{isDimoonBase ? 'timelapse' : 'timer'}</span>
@@ -226,7 +240,13 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
           </div>
         </motion.div>
 
-        <motion.div initial={performanceMode ? {} : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: performanceMode ? 0 : 0.2, duration: performanceMode ? 0 : 0.3 }} className="glass-panel p-6 rounded-2xl group hover:-translate-y-0.5 transition-transform flex items-center justify-between relative">
+        <motion.div
+          initial={performanceMode ? false : { opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: performanceMode ? 0 : 0.14, duration: performanceMode ? 0 : 0.34, ease: [0.22, 1, 0.36, 1] }}
+          whileHover={performanceMode ? undefined : { y: -2 }}
+          className="glass-panel p-6 rounded-2xl group flex items-center justify-between relative"
+        >
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-xl bg-theme-accent flex items-center justify-center text-text-on-accent shadow-accent">
               <span className="material-symbols-outlined text-3xl drop-shadow-md" style={{fontVariationSettings: "'FILL' 1"}}>{isDimoonBase ? 'star' : 'flag'}</span>
@@ -239,13 +259,14 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
                 {isEditingGoal ? (
                   <input 
                     autoFocus type="number" value={goalInput}
+                    min={1}
                     onChange={(e) => setGoalInput(Number(e.target.value))}
-                    onBlur={() => { updateWeeklyGoal(goalInput); setIsEditingGoal(false); }}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { updateWeeklyGoal(goalInput); setIsEditingGoal(false); } }}
+                    onBlur={() => { updateWeeklyGoal(Math.max(1, Number(goalInput) || 1)); setIsEditingGoal(false); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { updateWeeklyGoal(Math.max(1, Number(goalInput) || 1)); setIsEditingGoal(false); } }}
                     className="w-16 bg-transparent border-b border-theme-accent outline-none text-theme-text"
                   />
                 ) : (
-                  <span className="text-lg text-theme-muted/40 font-normal cursor-pointer hover:text-theme-accent transition-colors" onClick={() => setIsEditingGoal(true)}>
+                  <span className="text-lg text-theme-muted/40 font-normal cursor-pointer hover:text-theme-accent transition-colors" onClick={() => { setGoalInput(weeklyGoal); setIsEditingGoal(true); }}>
                     {weeklyGoal} ч
                   </span>
                 )}
@@ -311,14 +332,14 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
                 <motion.div 
                   layout
                   key={d.id}
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
-                  className={`rounded-xl flex flex-col transition-all border border-theme-border/50 group overflow-hidden ${isDone ? 'opacity-60 bg-theme-card/50' : 'bg-theme-card hover:border-theme-accent/30'} ${isExpanded ? 'ring-1 ring-theme-accent/30 shadow-md' : ''}`}
+                  initial={performanceMode ? false : { opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: performanceMode ? 0 : Math.min(idx * 0.035, 0.25), duration: performanceMode ? 0 : 0.3, ease: [0.22, 1, 0.36, 1] }}
+                  className={`rounded-xl flex flex-col transition-colors border border-theme-border/50 group overflow-hidden ${isDone ? 'opacity-60 bg-theme-card/50' : 'bg-theme-card hover:border-theme-accent/30'} ${isExpanded ? 'ring-1 ring-theme-accent/30 shadow-md' : ''}`}
                 >
                   <div className="flex items-center gap-3 p-3 cursor-pointer" onClick={(e) => toggleExpand(d.id, e)}>
                     <button 
-                      onClick={(e) => { e.stopPropagation(); if (!isDone) toggleDay(d.id, today); }}
+                      onClick={(e) => { e.stopPropagation(); toggleDay(d.id, today); }}
                       className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-all ${isDone ? 'bg-theme-accent border-theme-accent text-text-on-accent' : 'bg-theme-bg border-theme-border text-transparent hover:border-theme-accent group-hover:text-theme-accent/40'}`}
                     >
                       <span className="material-symbols-outlined text-[16px]">{isDone ? 'check' : 'play_arrow'}</span>
@@ -383,7 +404,7 @@ const date = new Date(yyyy, mm - 1, dd);
                             </div>
                             <div className="p-3 bg-theme-card/50 rounded-xl border border-theme-border/50">
                               <p className="text-[9px] text-theme-muted uppercase font-bold tracking-wider mb-1">Фокус сегодня</p>
-                              <p className="text-lg font-bold text-theme-text">{(d.history ? d.history[today] : undefined) || 0} мин</p>
+                              <p className="text-lg font-bold text-theme-text">{(stats?.sessions || []).filter((s: any) => s.disciplineId === d.id && formatDate(new Date(s.startTime)) === today).reduce((sum: number, s: any) => sum + (Number(s.duration) || 0), 0)} мин</p>
                             </div>
                           </div>
                           <div className="space-y-1.5 mt-2">
@@ -432,10 +453,10 @@ const date = new Date(yyyy, mm - 1, dd);
               <motion.div 
                 layout
                 key={d.id}
-                initial={{ opacity: 0, y: 10 }}
+                initial={performanceMode ? false : { opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
-                className={`rounded-2xl flex flex-col transition-all duration-300 group border overflow-hidden cursor-pointer ${isDone ? 'opacity-60 bg-theme-card/50 border-theme-border/30' : 'bg-theme-card border-theme-border/50 shadow-sm hover:shadow-md hover:border-theme-border/80'} ${isExpanded ? 'ring-1 ring-theme-accent/30 shadow-xl z-10' : ''}`}
+                transition={{ delay: performanceMode ? 0 : Math.min(idx * 0.035, 0.25), duration: performanceMode ? 0 : 0.3, ease: [0.22, 1, 0.36, 1] }}
+                className={`rounded-2xl flex flex-col transition-colors duration-300 group border overflow-hidden cursor-pointer ${isDone ? 'opacity-60 bg-theme-card/50 border-theme-border/30' : 'bg-theme-card border-theme-border/50 shadow-sm hover:shadow-md hover:border-theme-border/80'} ${isExpanded ? 'ring-1 ring-theme-accent/30 shadow-xl z-10' : ''}`}
                 onClick={(e) => toggleExpand(d.id, e)}
               >
                 <div className="p-5 flex flex-col gap-4">
@@ -456,7 +477,7 @@ const date = new Date(yyyy, mm - 1, dd);
                       </div>
                     </div>
                     <button 
-                      onClick={(e) => { e.stopPropagation(); if (!isDone) toggleDay(d.id, today); }}
+                      onClick={(e) => { e.stopPropagation(); toggleDay(d.id, today); }}
                       className={`w-10 h-10 rounded-xl flex items-center justify-center border transition-all ${isDone ? 'bg-theme-accent border-theme-accent text-text-on-accent shadow-lg shadow-theme-accent/30' : 'bg-theme-bg border-theme-border text-theme-accent hover:bg-theme-accent hover:text-text-on-accent'}`}
                     >
                       <span className="material-symbols-outlined text-[20px]">{isDone ? 'check' : 'play_arrow'}</span>

@@ -45,8 +45,13 @@ export const encryptText = async (text: string, password?: string): Promise<stri
     combined.set(iv, salt.length);
     combined.set(new Uint8Array(ciphertext), salt.length + iv.length);
     
-    // Convert to base64
-    return "ENC:" + btoa(String.fromCharCode(...combined));
+    // Convert to base64 in chunks to avoid call stack overflow on large payloads
+    const chunkSize = 0x8000;
+    let binary = '';
+    for (let i = 0; i < combined.length; i += chunkSize) {
+      binary += String.fromCharCode(...combined.subarray(i, i + chunkSize));
+    }
+    return "ENC:" + btoa(binary);
   } catch (e) {
     console.error("Encryption failed", e);
     return text;
@@ -59,7 +64,8 @@ export const decryptText = async (encryptedText: string, password?: string): Pro
   
   try {
     const b64 = encryptedText.substring(4);
-    const combined = new Uint8Array(atob(b64).split('').map(c => c.charCodeAt(0)));
+    const binary = atob(b64);
+    const combined = Uint8Array.from(binary, c => c.charCodeAt(0));
     
     const salt = combined.slice(0, 16);
     const iv = combined.slice(16, 28);

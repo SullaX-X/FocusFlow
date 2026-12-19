@@ -8,7 +8,7 @@ interface Props {
 
 function FocusStarsCanvas({ sessions }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const { theme, showBackgroundEffects } = useTheme();
+  const { theme, actualTheme, previewTheme, showBackgroundEffects, simplifiedConstellations, staticElements, powerSaving, performanceMode } = useTheme();
   
   // Use a ref to store stars so they don't jump on every tiny re-render
   const starsRef = useRef<any[]>([]);
@@ -19,11 +19,15 @@ function FocusStarsCanvas({ sessions }: Props) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let animationId: number;
+    let animationId: number | null = null;
     let time = 0;
+    let lastTime = 0;
+    const fps = powerSaving ? 30 : 60;
+    const interval = 1000 / fps;
+    const isDarkTheme = document.documentElement.classList.contains('dark');
     
     const computedStyle = getComputedStyle(document.documentElement);
-    let accentColor = computedStyle.getPropertyValue('--theme-accent').trim();
+    let accentColor = computedStyle.getPropertyValue('--accent').trim();
     if (!accentColor) accentColor = '#3b82f6';
 
     const resize = () => {
@@ -70,7 +74,7 @@ function FocusStarsCanvas({ sessions }: Props) {
           size: isDeep ? ((hash1 % 20) / 10 + 1.5) : ((hash1 % 15) / 10 + 0.5),
           baseAlpha: isDeep ? 0.8 : 0.4,
           speed: ((hash2 % 100) / 100) * 0.01 + 0.002,
-          color: isDeep ? accentColor : (theme === 'dark' ? '#ffffff' : '#000000'),
+          color: isDeep ? accentColor : (isDarkTheme ? '#ffffff' : '#000000'),
           pulsePhase: ((hash1 + hash2) % 100) / 100 * (Math.PI * 2),
           isDeep
         });
@@ -87,7 +91,7 @@ function FocusStarsCanvas({ sessions }: Props) {
           size: ((hash1 % 30) / 10) * 0.5 + 0.5,
           baseAlpha: ((hash2 % 10) / 10) * 0.3 + 0.1,
           speed: ((hash1 % 100) / 100) * 0.01 + 0.002,
-          color: theme === 'dark' ? '#ffffff' : '#000000',
+          color: isDarkTheme ? '#ffffff' : '#000000',
           pulsePhase: ((hash1 + hash2) % 100) / 100 * (Math.PI * 2),
           isDeep: false
         });
@@ -99,31 +103,34 @@ function FocusStarsCanvas({ sessions }: Props) {
     window.addEventListener('resize', resize);
     resize();
 
-    const render = () => {
+    const shouldAnimate = showBackgroundEffects && !staticElements && !performanceMode;
+
+    const renderFrame = (animateMovement: boolean) => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      time += 1;
+      if (animateMovement) time += 1;
 
       const currentStars = starsRef.current;
 
       currentStars.forEach(star => {
-        // Subtle drift
-        star.x += Math.sin(time * star.speed + star.pulsePhase) * 0.1;
-        star.y += Math.cos(time * star.speed + star.pulsePhase) * 0.1;
-        
-        // Wrap around
-        if (star.x < 0) star.x = canvas.width;
-        if (star.x > canvas.width) star.x = 0;
-        if (star.y < 0) star.y = canvas.height;
-        if (star.y > canvas.height) star.y = 0;
+        if (animateMovement) {
+          // Subtle drift
+          star.x += Math.sin(time * star.speed + star.pulsePhase) * 0.1;
+          star.y += Math.cos(time * star.speed + star.pulsePhase) * 0.1;
+          
+          // Wrap around
+          if (star.x < 0) star.x = canvas.width;
+          if (star.x > canvas.width) star.x = 0;
+          if (star.y < 0) star.y = canvas.height;
+          if (star.y > canvas.height) star.y = 0;
+        }
 
         // Twinkle
-        const twinkle = Math.sin(time * star.speed * 2 + star.pulsePhase) * 0.5 + 0.5;
+        const twinkle = animateMovement ? (Math.sin(time * star.speed * 2 + star.pulsePhase) * 0.5 + 0.5) : 0.8;
         const currentAlpha = star.baseAlpha * twinkle;
 
         ctx.beginPath();
         ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
         
-        // For deep work stars we already set it to accentColor
         ctx.fillStyle = star.color;
         
         ctx.globalAlpha = currentAlpha;
@@ -132,40 +139,70 @@ function FocusStarsCanvas({ sessions }: Props) {
 
       ctx.globalAlpha = 1;
 
-      // Draw subtle connections between deep work stars
-      const deepStars = currentStars.filter(s => s.isDeep);
-      ctx.strokeStyle = accentColor;
-      
-      for (let i = 0; i < deepStars.length; i++) {
-        for (let j = i + 1; j < deepStars.length; j++) {
-          const dx = deepStars[i].x - deepStars[j].x;
-          const dy = deepStars[i].y - deepStars[j].y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          
-          if (dist < 100) {
-            ctx.globalAlpha = (1 - dist / 100) * 0.15;
-            ctx.beginPath();
-            ctx.moveTo(deepStars[i].x, deepStars[i].y);
-            ctx.lineTo(deepStars[j].x, deepStars[j].y);
-            ctx.stroke();
+      if (!simplifiedConstellations) {
+        // Draw subtle connections between deep work stars
+        const deepStars = currentStars.filter(s => s.isDeep);
+        ctx.strokeStyle = accentColor;
+        
+        for (let i = 0; i < deepStars.length; i++) {
+          for (let j = i + 1; j < deepStars.length; j++) {
+            const dx = deepStars[i].x - deepStars[j].x;
+            const dy = deepStars[i].y - deepStars[j].y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            
+            if (dist < 100) {
+              ctx.globalAlpha = (1 - dist / 100) * 0.15;
+              ctx.beginPath();
+              ctx.moveTo(deepStars[i].x, deepStars[i].y);
+              ctx.lineTo(deepStars[j].x, deepStars[j].y);
+              ctx.stroke();
+            }
           }
         }
       }
 
       ctx.globalAlpha = 1;
-      
-      if (showBackgroundEffects) {
+    };
+
+    const render = (now: number) => {
+      if (!shouldAnimate || document.hidden) {
+        animationId = null;
+        return;
+      }
+      const delta = now - lastTime;
+      if (delta < interval) {
+        animationId = requestAnimationFrame(render);
+        return;
+      }
+      lastTime = now - (delta % interval);
+      renderFrame(true);
+      animationId = requestAnimationFrame(render);
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        if (animationId !== null) {
+          cancelAnimationFrame(animationId);
+          animationId = null;
+        }
+      } else if (shouldAnimate && animationId === null) {
+        lastTime = performance.now();
         animationId = requestAnimationFrame(render);
       }
     };
 
-    render(); // Always render at least once
+    document.addEventListener('visibilitychange', handleVisibility);
+    renderFrame(false);
+    if (shouldAnimate && !document.hidden) {
+      animationId = requestAnimationFrame(render);
+    }
 
     return () => {
       window.removeEventListener('resize', resize);
-      cancelAnimationFrame(animationId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (animationId !== null) cancelAnimationFrame(animationId);
     };
-  }, [sessions, theme, showBackgroundEffects]);
+  }, [sessions, theme, actualTheme, previewTheme, showBackgroundEffects, simplifiedConstellations, staticElements, powerSaving, performanceMode]);
 
   return (
     <canvas 

@@ -5,7 +5,7 @@ import { Discipline, Task } from '../../types';
 import { useTheme } from '../../services/ThemeContext';
 import { AccessManager } from '../../services/AccessManager';
 
-function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, initialMode = 'root', stats = {} }: { isOpen: boolean; onClose: () => void, disciplines: Discipline[], onQuickFocus: () => void, initialMode?: 'root' | 'themes', stats?: any }) {
+function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, onSelectTask, initialMode = 'root', stats = {} }: { isOpen: boolean; onClose: () => void, disciplines: Discipline[], onQuickFocus: () => void, onSelectTask?: (task: Task) => void, initialMode?: 'root' | 'themes', stats?: any }) {
   const [query, setQuery] = useState('');
   const [suggestion, setSuggestion] = useState('');
   const [mode, setMode] = useState<'root' | 'themes'>(initialMode);
@@ -16,8 +16,13 @@ function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, initialMod
   const [originalTheme, setOriginalTheme] = useState(theme);
   
   const [favoriteThemes, setFavoriteThemes] = useState<string[]>(() => {
-    const saved = localStorage.getItem('favorite_themes');
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = localStorage.getItem('favorite_themes');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   });
 
   const quickActions = [
@@ -87,7 +92,8 @@ function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, initialMod
 
   const highlightMatch = (text: string, q: string) => {
     if (!q) return text;
-    const parts = text.split(new RegExp(`(${q})`, 'gi'));
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
     return (
       <span>
         {parts.map((part, i) => 
@@ -215,8 +221,11 @@ function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, initialMod
         onClose();
       } else if (typeof selected === 'object' && selected !== null && 'action' in selected) {
         (selected as any).action();
+      } else if (typeof selected === 'object' && selected !== null && 'task' in selected) {
+        if (onSelectTask) onSelectTask((selected as { task: Task }).task);
+        onClose();
       } else if (query) {
-        onClose(); // currently tasks just close the modal
+        onClose();
       }
     }
   };
@@ -379,7 +388,7 @@ function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, initialMod
                                   key={t.task.id} 
                                   ref={el => { itemRefs.current[index] = el; }}
                                   onMouseEnter={() => setSelectedIndex(index)}
-                                  onClick={() => onClose()}
+                                  onClick={() => { if (onSelectTask) onSelectTask(t.task); onClose(); }}
                                   className={`w-full text-left px-4 py-3.5 rounded-2xl flex items-center justify-between group transition-all ${isSelected ? 'bg-theme-accent/10 ring-1 ring-theme-accent/20' : 'hover:bg-theme-bg/50'}`}
                                 >
                                   <div className="flex items-center gap-4">

@@ -6,6 +6,24 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
+function parseAiJson(rawText: string, fallback: any) {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  if (!cleaned) return fallback;
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const objMatch = cleaned.match(/\{[\s\S]*\}/);
+    if (objMatch) return JSON.parse(objMatch[0]);
+    const arrMatch = cleaned.match(/\[[\s\S]*\]/);
+    if (arrMatch) return JSON.parse(arrMatch[0]);
+    throw new Error("Failed to parse JSON from AI response.");
+  }
+}
+
 async function startServer() {
   const app = express();
   const PORT = 3000;
@@ -15,10 +33,13 @@ async function startServer() {
   // API Route for AI Plan Generation
   app.post("/api/ai/plan", async (req, res) => {
     try {
-      const { topic, level, time, apiKey: reqApiKey } = req.body;
+      const { topic, level, time, apiKey: reqApiKey } = req.body || {};
+      if (!topic || typeof topic !== "string" || !topic.trim()) {
+        return res.status(400).json({ success: false, error: "Field 'topic' is required." });
+      }
       const apiKey = reqApiKey || process.env.GEMINI_API_KEY;
       if (!apiKey) {
-        throw new Error("GEMINI_API_KEY is not configured.");
+        return res.status(400).json({ success: false, error: "GEMINI_API_KEY is not configured." });
       }
 
       const ai = new GoogleGenAI({
@@ -34,7 +55,7 @@ async function startServer() {
         for (let i = 0; i < retries; i++) {
           try {
             return await ai.models.generateContent({
-              model: "gemini-1.5-flash-latest",
+              model: "gemini-2.5-flash",
               contents: prompt,
               config: {
                 responseMimeType: "application/json",
@@ -75,7 +96,7 @@ async function startServer() {
       const response = await generateWithRetry(ai, prompt);
 
       const jsonStr = response?.text?.trim() || "{}";
-      const data = JSON.parse(jsonStr);
+      const data = parseAiJson(jsonStr, {});
       res.json({ success: true, data });
     } catch (error: any) {
       console.error(error);
@@ -86,10 +107,13 @@ async function startServer() {
   // API Route for Smart Summary
   app.post("/api/ai/summary", async (req, res) => {
     try {
-      const { url, apiKey: reqApiKey } = req.body;
+      const { url, apiKey: reqApiKey } = req.body || {};
+      if (!url || typeof url !== "string" || !url.trim()) {
+        return res.status(400).json({ success: false, error: "Field 'url' is required." });
+      }
       const apiKey = reqApiKey || process.env.GEMINI_API_KEY;
       if (!apiKey) {
-        throw new Error("GEMINI_API_KEY is not configured.");
+        return res.status(400).json({ success: false, error: "GEMINI_API_KEY is not configured." });
       }
 
       const ai = new GoogleGenAI({
@@ -101,7 +125,7 @@ async function startServer() {
         for (let i = 0; i < retries; i++) {
           try {
             return await ai.models.generateContent({
-              model: "gemini-1.5-flash-latest",
+              model: "gemini-2.5-flash",
               contents: prompt,
             });
           } catch (e: any) {
@@ -127,10 +151,13 @@ async function startServer() {
   // API Route for AI Quiz
   app.post("/api/ai/quiz", async (req, res) => {
     try {
-      const { summary, apiKey: reqApiKey } = req.body;
+      const { summary, apiKey: reqApiKey } = req.body || {};
+      if (!summary || typeof summary !== "string" || !summary.trim()) {
+        return res.status(400).json({ success: false, error: "Field 'summary' is required." });
+      }
       const apiKey = reqApiKey || process.env.GEMINI_API_KEY;
       if (!apiKey) {
-        throw new Error("GEMINI_API_KEY is not configured.");
+        return res.status(400).json({ success: false, error: "GEMINI_API_KEY is not configured." });
       }
 
       const ai = new GoogleGenAI({
@@ -143,7 +170,7 @@ async function startServer() {
 ${summary}`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-1.5-flash-latest",
+        model: "gemini-2.5-flash",
         contents: prompt,
         config: {
           responseMimeType: "application/json",
@@ -154,7 +181,7 @@ ${summary}`;
         }
       });
 
-      res.json({ success: true, questions: JSON.parse(response?.text || "[]") });
+      res.json({ success: true, questions: parseAiJson(response?.text || "[]", []) });
     } catch (error: any) {
       console.error(error);
       res.status(500).json({ success: false, error: error.message });

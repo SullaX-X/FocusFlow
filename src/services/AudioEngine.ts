@@ -1,7 +1,16 @@
 // Re-implemented AudioEngine to support multiple generative sounds
 export class AudioEngine {
   ctx: AudioContext | null = null;
-  nodes: Record<string, { source?: AudioBufferSourceNode | OscillatorNode, gain: GainNode, extra?: AudioNode[], intervals?: any[], stopFn?: () => void, audioEl?: HTMLAudioElement }> = {};
+  private bufferCache = new Map<string, AudioBuffer>();
+  nodes: Record<string, {
+    source?: AudioBufferSourceNode | OscillatorNode | null;
+    gain: GainNode;
+    extra?: AudioNode[];
+    timers?: Set<ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>>;
+    stopFn?: () => void;
+    audioEl?: HTMLAudioElement;
+    abortController?: AbortController;
+  }> = {};
 
   init() {
     if (!this.ctx) {
@@ -88,13 +97,22 @@ export class AudioEngine {
     gainNode.connect(this.ctx.destination);
     
     let isPlaying = true;
+    const timers = new Set<ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>>();
     const stopFn = () => { isPlaying = false; };
     
-    const localNode: any = { 
+    const localNode: {
+      source?: AudioBufferSourceNode | OscillatorNode | null;
+      gain: GainNode;
+      extra: AudioNode[];
+      timers: Set<ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>>;
+      stopFn: () => void;
+      audioEl?: HTMLAudioElement;
+      abortController?: AbortController;
+    } = { 
         source: null, 
         gain: gainNode, 
         extra: [], 
-        intervals: [], 
+        timers,
         stopFn 
     };
     
@@ -110,16 +128,27 @@ export class AudioEngine {
       
       if (!this.ctx) return;
       
-      localNode.stopFn = () => { isPlaying = false; };
-      
-      // Bypassing SW cache to prevent "Failed to fetch" on precached mp3s
-      // The browser's normal HTTP cache can still work if it isn't blocked by the SW
       const encodedUrl = encodeURI(url);
-      const fetchUrl = encodedUrl + '?t=' + Date.now();
+      const cachedBuffer = this.bufferCache.get(encodedUrl);
+      if (cachedBuffer) {
+        const bufferSource = this.ctx.createBufferSource();
+        bufferSource.buffer = cachedBuffer;
+        bufferSource.loop = true;
+        bufferSource.connect(gainNode);
+        bufferSource.start();
+        localNode.source = bufferSource;
+        localNode.stopFn = () => { isPlaying = false; };
+        return;
+      }
+
+      const abortController = new AbortController();
+      localNode.abortController = abortController;
+      localNode.stopFn = () => {
+        isPlaying = false;
+        abortController.abort();
+      };
       
-      console.log(`[AudioEngine] Fetching audio from: ${fetchUrl}`);
-      
-      fetch(fetchUrl)
+      fetch(encodedUrl, { signal: abortController.signal })
         .then(response => {
           if (!response.ok) {
             throw new Error(`HTTP ${response.status} for ${url}`);
@@ -127,11 +156,12 @@ export class AudioEngine {
           return response.arrayBuffer();
         })
         .then(arrayBuffer => {
-          if (!isPlaying || !this.ctx) return;
+          if (!isPlaying || !this.ctx || abortController.signal.aborted) return;
           return this.ctx.decodeAudioData(arrayBuffer);
         })
         .then(audioBuffer => {
-          if (!isPlaying || !audioBuffer || !this.ctx) return;
+          if (!isPlaying || !audioBuffer || !this.ctx || abortController.signal.aborted) return;
+          this.bufferCache.set(encodedUrl, audioBuffer);
           
           const bufferSource = this.ctx.createBufferSource();
           bufferSource.buffer = audioBuffer;
@@ -140,58 +170,45 @@ export class AudioEngine {
           bufferSource.connect(gainNode);
           bufferSource.start();
           
-          console.log(`[AudioEngine] Successfully started playing file: ${url}`);
-          
           localNode.source = bufferSource;
-          localNode.stopFn = () => {
-            isPlaying = false;
-            try {
-              bufferSource.stop();
-            } catch(e) {}
-            bufferSource.disconnect();
-            gainNode.disconnect();
-          };
+          localNode.abortController = undefined;
+          localNode.stopFn = () => { isPlaying = false; };
         })
         .catch(e => {
+          if (e?.name === 'AbortError' || !isPlaying || abortController.signal.aborted || !this.ctx) {
+            return;
+          }
           console.error(`[AudioEngine] Failed to fetch or decode audio file: ${url}`, e);
-          console.log(`[AudioEngine] Attempting fallback to HTMLAudioElement for: ${url}`);
           
-          if (!isPlaying || !this.ctx) return;
-
           const audioEl = new Audio();
-          audioEl.src = fetchUrl;
+          audioEl.src = encodedUrl;
           audioEl.loop = true;
           audioEl.crossOrigin = "anonymous";
           
           const mediaSource = this.ctx.createMediaElementSource(audioEl);
           mediaSource.connect(gainNode);
+          localNode.extra.push(mediaSource);
           
-          audioEl.play().then(() => {
-            console.log(`[AudioEngine] Successfully started playing via HTMLAudioElement: ${url}`);
-          }).catch(err => {
+          audioEl.play().catch(err => {
              console.error(`[AudioEngine] Fallback also failed for: ${url}`, err);
           });
 
           localNode.audioEl = audioEl;
-          localNode.source = null; // We use audioEl instead
-          localNode.stopFn = () => {
-            isPlaying = false;
-            AudioEngine.safeStopAndCleanup(audioEl);
-            mediaSource.disconnect();
-            gainNode.disconnect();
-          };
+          localNode.source = null;
+          localNode.abortController = undefined;
+          localNode.stopFn = () => { isPlaying = false; };
         });
         
       return;
     }
 
     let source: any;
-    let extraNodes: AudioNode[] = [];
-    let intervals: any[] = [];
+    let extraNodes: AudioNode[] = localNode.extra;
 
     // Common Generators
     const createBirds = () => {
-      const scheduleBirds = () => {
+      const scheduleBirds = (prevTimer?: ReturnType<typeof setTimeout>) => {
+        if (prevTimer) timers.delete(prevTimer);
         if (!isPlaying || !this.ctx) return;
         const numChirps = Math.floor(Math.random() * 3) + 1;
         let time = this.ctx.currentTime + Math.random() * 2;
@@ -214,7 +231,8 @@ export class AudioEngine {
           osc.stop(time + 0.25);
           time += 0.2 + Math.random() * 0.3;
         }
-        intervals.push(setTimeout(scheduleBirds, 3000 + Math.random() * 6000));
+        const t = setTimeout(() => scheduleBirds(t), 3000 + Math.random() * 6000);
+        timers.add(t);
       };
       scheduleBirds();
     };
@@ -267,7 +285,8 @@ export class AudioEngine {
       let currentChordIdx = 0;
       let nextTime = this.ctx!.currentTime + 1.0;
 
-      const schedulePiano = () => {
+      const schedulePiano = (prevTimer?: ReturnType<typeof setTimeout>) => {
+        if (prevTimer) timers.delete(prevTimer);
         if (!isPlaying || !this.ctx) return;
         while (nextTime < this.ctx.currentTime + 3) {
           const chord = chords[currentChordIdx];
@@ -322,7 +341,8 @@ export class AudioEngine {
           }
           nextTime += 6 + Math.random() * 10;
         }
-        intervals.push(setTimeout(schedulePiano, 1000));
+        const t = setTimeout(() => schedulePiano(t), 1000);
+        timers.add(t);
       };
       schedulePiano();
     };
@@ -390,7 +410,8 @@ export class AudioEngine {
       }
 
       let nextTime = this.ctx!.currentTime + 1.0;
-      const scheduleFlute = () => {
+      const scheduleFlute = (prevTimer?: ReturnType<typeof setTimeout>) => {
+        if (prevTimer) timers.delete(prevTimer);
         if (!isPlaying || !this.ctx) return;
         while (nextTime < this.ctx.currentTime + 3) {
           const freqs = [220, 246.94, 261.63, 293.66, 329.63]; // A minor pent
@@ -425,20 +446,14 @@ export class AudioEngine {
           
           nextTime += duration + 2 + Math.random() * 5;
         }
-        intervals.push(setTimeout(scheduleFlute, 1000));
+        const t = setTimeout(() => scheduleFlute(t), 1000);
+        timers.add(t);
       };
       scheduleFlute();
     };
 
     if (id.startsWith('freq_')) {
-      const freq = parseInt(id.split('_')[1]);
-      source = this.ctx.createOscillator();
-      source.type = 'sine';
-      source.frequency.value = freq;
-      source.connect(gainNode);
-      source.start();
-    } else if (id.startsWith('freq_')) {
-      const freq = parseInt(id.split('_')[1]);
+      const freq = parseInt(id.split('_')[1], 10) || 440;
       source = this.ctx.createOscillator();
       source.type = (options && options.waveform) ? options.waveform : 'sine';
       source.frequency.value = freq;
@@ -459,7 +474,7 @@ export class AudioEngine {
       
       sweep();
       const interval = setInterval(sweep, 16000);
-      intervals.push(interval);
+      timers.add(interval);
       
       source.connect(gainNode);
       source.start();
@@ -478,29 +493,10 @@ export class AudioEngine {
       
       sweep();
       const interval = setInterval(sweep, 60000);
-      intervals.push(interval);
+      timers.add(interval);
       
       source.connect(gainNode);
       source.start();
-    } else if (id === 'birds' || id === 'tibetan_birds' || id === 'river_piano' || id === 'sea_piano_flute') {
-      // Placeholder for complex synth sounds - using a pleasant sine/triangle mix for now
-      source = this.ctx.createOscillator();
-      source.type = id.includes('piano') ? 'triangle' : 'sine';
-      source.frequency.value = id.includes('birds') ? 800 : 440;
-      
-      const lfo = this.ctx.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.value = id.includes('sea') ? 0.1 : 0.5;
-      const lfoGain = this.ctx.createGain();
-      lfoGain.gain.value = id.includes('birds') ? 200 : 50;
-      
-      lfo.connect(lfoGain);
-      lfoGain.connect(source.frequency);
-      lfo.start();
-      
-      source.connect(gainNode);
-      source.start();
-      extraNodes.push(lfo, lfoGain);
     } else if (id === 'fire') {
       const buffer = this.createNoiseBuffer('brown');
       source = this.ctx.createBufferSource();
@@ -530,7 +526,7 @@ export class AudioEngine {
           popGain.gain.exponentialRampToValueAtTime(0.01, this.ctx!.currentTime + 0.1);
         }
       }, 200);
-      intervals.push(fireInterval);
+      timers.add(fireInterval);
       extraNodes.push(filter, popOsc, popGain);
       
     } else if (id === 'wind') {
@@ -626,7 +622,7 @@ export class AudioEngine {
           filter.frequency.exponentialRampToValueAtTime(150, this.ctx!.currentTime + 1.5);
         }
       }, 5000);
-      intervals.push(thunderInterval);
+      timers.add(thunderInterval);
       extraNodes.push(filter, thunderGain);
     } else if (id === 'sea') {
       source = createSea();
@@ -689,7 +685,6 @@ export class AudioEngine {
 
     localNode.source = source;
     localNode.extra = extraNodes;
-    localNode.intervals = intervals;
   }
 
   setWaveform(id: string, waveform: OscillatorType) {
@@ -699,13 +694,12 @@ export class AudioEngine {
   }
 
   setVolume(id: string, volume: number) {
-    if (this.nodes[id]) {
-      if (this.nodes[id].gain && this.ctx) {
-        this.nodes[id].gain.gain.linearRampToValueAtTime(volume, this.ctx.currentTime + 0.1);
-      }
-      if (this.nodes[id].audioEl) {
-        this.nodes[id].audioEl.volume = volume;
-      }
+    const node = this.nodes[id];
+    if (node && node.gain && this.ctx) {
+      const now = this.ctx.currentTime;
+      node.gain.gain.cancelScheduledValues(now);
+      node.gain.gain.setValueAtTime(node.gain.gain.value, now);
+      node.gain.gain.linearRampToValueAtTime(volume, now + 0.1);
     }
   }
 
@@ -713,10 +707,10 @@ export class AudioEngine {
     if (this.nodes[id]) {
       const node = this.nodes[id];
       delete this.nodes[id];
-      
-      // Cleanup for HTMLAudioElement
-      if (node.audioEl) {
-        AudioEngine.safeStopAndCleanup(node.audioEl);
+
+      if (node.abortController) {
+        node.abortController.abort();
+        node.abortController = undefined;
       }
 
       if (node.stopFn) {
@@ -725,27 +719,30 @@ export class AudioEngine {
         } catch(e) {}
       }
       
-      if (node.intervals) {
-         node.intervals.forEach((i: any) => {
-           clearTimeout(i);
-           clearInterval(i);
-         });
+      if (node.timers) {
+        node.timers.forEach((timerId) => {
+          clearTimeout(timerId);
+          clearInterval(timerId);
+        });
+        node.timers.clear();
       }
       
       try {
         if (this.ctx) {
-          node.gain.gain.cancelScheduledValues(this.ctx.currentTime);
-          node.gain.gain.setValueAtTime(node.gain.gain.value, this.ctx.currentTime);
-          node.gain.gain.linearRampToValueAtTime(0, this.ctx.currentTime + 0.1);
+          const now = this.ctx.currentTime;
+          node.gain.gain.cancelScheduledValues(now);
+          node.gain.gain.setValueAtTime(node.gain.gain.value, now);
+          node.gain.gain.linearRampToValueAtTime(0, now + 0.1);
         }
         
-        // Final cleanup after fade out
+        // Single final cleanup after fade out
         setTimeout(() => {
           try {
+            if (node.audioEl) {
+              AudioEngine.safeStopAndCleanup(node.audioEl);
+            }
             if (node.source) {
-              if (node.source instanceof AudioBufferSourceNode || node.source instanceof OscillatorNode) {
-                try { node.source.stop(); } catch(e) {}
-              }
+              try { node.source.stop(); } catch(e) {}
               node.source.disconnect();
             }
             if (node.extra) {
@@ -753,10 +750,10 @@ export class AudioEngine {
                 if (n instanceof OscillatorNode) {
                   try { n.stop(); } catch(e) {}
                 }
-                n.disconnect();
+                try { n.disconnect(); } catch(e) {}
               });
             }
-            node.gain.disconnect();
+            try { node.gain.disconnect(); } catch(e) {}
             this.checkState();
           } catch(e) {}
         }, 150);

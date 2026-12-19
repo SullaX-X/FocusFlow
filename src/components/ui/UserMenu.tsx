@@ -3,15 +3,52 @@ import { useTheme } from '../../services/ThemeContext';
 import { AccessManager } from '../../services/AccessManager';
 import { auth } from '../../services/firebase';
 import { onAuthStateChanged, User, signOut, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { formatDate } from '../../types';
 
 function UserMenu({ className = "relative z-[60]", stats }: { className?: string, stats?: any }) {
   const [isOpen, setIsOpen] = useState(false);
   const [showThemes, setShowThemes] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [isPremium, setIsPremium] = useState(() => AccessManager.isPremium());
   const { theme, setTheme, themes, setPreviewTheme } = useTheme();
   const menuRef = useRef<HTMLDivElement>(null);
 
   const userName = currentUser?.displayName || stats?.userName || 'Гость';
+
+  useEffect(() => {
+    const handlePremium = () => setIsPremium(true);
+    window.addEventListener('focusmoon_premium_unlocked', handlePremium);
+    return () => window.removeEventListener('focusmoon_premium_unlocked', handlePremium);
+  }, []);
+
+  const handleExportData = () => {
+    try {
+      const d = localStorage.getItem('focusmoon_disciplines');
+      const s = localStorage.getItem('focusmoon_stats');
+      const rawInbox = localStorage.getItem('focusmoon_inbox');
+      let inbox: any = [];
+      if (rawInbox) {
+        inbox = rawInbox.startsWith('ENC:') ? rawInbox : JSON.parse(rawInbox);
+      }
+      const data = JSON.stringify({
+        disciplines: JSON.parse(d || '[]'),
+        stats: JSON.parse(s || '{}'),
+        inbox
+      });
+      const blob = new Blob([data], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `focusmoon_backup_${formatDate(new Date())}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setIsOpen(false);
+    } catch (e) {
+      console.error('Export failed:', e);
+    }
+  };
 
   useEffect(() => {
     return onAuthStateChanged(auth, (user) => {
@@ -154,7 +191,7 @@ function UserMenu({ className = "relative z-[60]", stats }: { className?: string
             {showThemes && (
               <div className="pl-4 pr-2 py-1 space-y-1 border-l-2 border-theme-border ml-2 mb-2 max-h-[300px] overflow-y-auto custom-scrollbar">
                 {themes.map(t => {
-                  const isLocked = t.dustRequired && !(stats?.unlockedThemes || []).includes(t.id) && !AccessManager.isPremium();
+                  const isLocked = t.dustRequired && !(stats?.unlockedThemes || []).includes(t.id) && !isPremium && !AccessManager.isPremium();
                   return (
                   <button
                     key={t.id}
@@ -190,7 +227,10 @@ function UserMenu({ className = "relative z-[60]", stats }: { className?: string
               </div>
             )}
 
-            <button className="w-full text-left px-2 py-2 rounded-xl text-sm flex items-center gap-3 text-theme-text hover:bg-theme-bg transition-colors">
+            <button 
+              onClick={handleExportData}
+              className="w-full text-left px-2 py-2 rounded-xl text-sm flex items-center gap-3 text-theme-text hover:bg-theme-bg transition-colors"
+            >
               <span className="material-symbols-outlined text-[18px]">download</span>
               Экспорт данных
             </button>

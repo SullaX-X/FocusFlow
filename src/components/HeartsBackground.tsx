@@ -18,7 +18,7 @@ function HeartsBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hearts = useRef<Heart[]>([]);
   const animationRef = useRef<number>(null);
-  const { theme, powerSaving, showBackgroundEffects } = useTheme();
+  const { actualTheme, powerSaving, showBackgroundEffects, performanceMode } = useTheme();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -27,7 +27,7 @@ function HeartsBackground() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const isLight = theme === 'iman_love_light';
+    const isLight = actualTheme === 'iman_love_light';
     const heartColor = isLight ? '219, 39, 119' : '236, 72, 153';
 
     const handleResize = () => {
@@ -71,8 +71,13 @@ function HeartsBackground() {
       ctx.restore();
     };
 
+    const shouldAnimate = showBackgroundEffects && !performanceMode;
+
     const animate = (time: number) => {
-      if (!showBackgroundEffects) return;
+      if (!shouldAnimate || document.hidden) {
+        animationRef.current = null;
+        return;
+      }
       
       const delta = time - lastTime;
       if (delta < interval) {
@@ -100,13 +105,29 @@ function HeartsBackground() {
       animationRef.current = requestAnimationFrame(animate);
     };
 
-    animationRef.current = requestAnimationFrame(animate);
+    const handleVisibility = () => {
+      if (document.hidden) {
+        if (animationRef.current) {
+          cancelAnimationFrame(animationRef.current);
+          animationRef.current = null;
+        }
+      } else if (shouldAnimate && !animationRef.current) {
+        lastTime = performance.now();
+        animationRef.current = requestAnimationFrame(animate);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    if (shouldAnimate && !document.hidden) {
+      animationRef.current = requestAnimationFrame(animate);
+    }
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
     };
-  }, [theme, powerSaving, showBackgroundEffects]);
+  }, [actualTheme, powerSaving, showBackgroundEffects, performanceMode]);
 
   return (
     <motion.canvas

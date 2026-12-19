@@ -35,6 +35,8 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
   
   // Data State
   const [webhookUrl, setWebhookUrl] = useState('');
+  const [inboxPassword, setInboxPassword] = useState(() => localStorage.getItem('focusmoon_inbox_password') || '');
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => localStorage.getItem('focusmoon_notifications_enabled') !== 'false');
   const [syncStrategy, setSyncStrategy] = useState({ firebase: true, sheets: true });
   const [aiProvider, setAiProvider] = useState<'gemini' | 'openai'>('gemini');
   const [geminiKey, setGeminiKey] = useState('');
@@ -95,7 +97,8 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
     localStorage.setItem('focusmoon_gemini_key', geminiKey);
     localStorage.setItem('focusmoon_openai_key', openaiKey);
     localStorage.setItem('focusmoon_openai_url', openaiUrl || 'https://api.openai.com/v1');
-    localStorage.setItem('focusmoon_openai_model', openaiModel || 'google/gemini-1.5-flash-latest');
+    localStorage.setItem('focusmoon_openai_model', openaiModel || 'google/gemini-2.5-flash');
+    window.dispatchEvent(new Event('focusmoon_sync_strategy_updated'));
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
     
@@ -110,7 +113,9 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
             if (localData.length === 0) {
               if (remoteData.disciplines) localStorage.setItem('focusmoon_disciplines', JSON.stringify(remoteData.disciplines));
               if (remoteData.stats) localStorage.setItem('focusmoon_stats', JSON.stringify(remoteData.stats));
-              if (remoteData.inbox) localStorage.setItem('focusmoon_inbox', JSON.stringify(remoteData.inbox));
+              if (remoteData.inbox !== undefined) {
+                localStorage.setItem('focusmoon_inbox', typeof remoteData.inbox === 'string' ? remoteData.inbox : JSON.stringify(remoteData.inbox));
+              }
               window.location.reload();
               return;
             }
@@ -125,13 +130,24 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
     }
   };
 
+  const parseInboxSafe = (raw: string | null) => {
+    if (!raw) return [];
+    if (raw.startsWith('ENC:')) return raw;
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+
   const handleManualSync = async () => {
     if (!webhookUrl) return;
     setIsSyncing(true);
     try {
       const disciplines = JSON.parse(localStorage.getItem('focusmoon_disciplines') || '[]');
       const stats = JSON.parse(localStorage.getItem('focusmoon_stats') || '{"weeklyGoal": 10, "dailyMinutes": {}, "disciplineMinutes": {}}');
-      const inbox = JSON.parse(localStorage.getItem('focusmoon_inbox') || '[]');
+      const inbox = parseInboxSafe(localStorage.getItem('focusmoon_inbox'));
       
       const fullData = { disciplines, stats, inbox };
       await syncToSheets(fullData, webhookUrl);
@@ -148,7 +164,7 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
     const d = localStorage.getItem('focusmoon_disciplines');
     const s = localStorage.getItem('focusmoon_stats');
     const i = localStorage.getItem('focusmoon_inbox');
-    const data = JSON.stringify({ disciplines: JSON.parse(d || '[]'), stats: JSON.parse(s || '{}'), inbox: JSON.parse(i || '[]') });
+    const data = JSON.stringify({ disciplines: JSON.parse(d || '[]'), stats: JSON.parse(s || '{}'), inbox: parseInboxSafe(i) });
     
     const blob = new Blob([data], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -169,28 +185,55 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
       const wb = XLSX.utils.book_new();
 
       // Disciplines Sheet
-      const ds = disciplines.map((d: any) => ({
-        ID: d.id,
-        Name: d.name,
-        Level: d.level,
-        Experience: d.exp,
-        Category: d.category,
-        Tasks: d.tasks?.length || 0
-      }));
+      const ds = disciplines.map((d: any) => {
+        let totalTasks = 0;
+        let completedTasks = 0;
+        (d.themes || []).forEach((t: any) => {
+          (t.tasks || []).forEach((task: any) => {
+            totalTasks++;
+            if (task.status === 'done') completedTasks++;
+          });
+        });
+        const historyDates = Object.keys(d.history || {}).filter((k) => d.history[k]).sort();
+        let streak = 0;
+        const cursor = new Date();
+        let checkDate = formatDate(cursor);
+        if (!d.history?.[checkDate]) {
+          cursor.setDate(cursor.getDate() - 1);
+          checkDate = formatDate(cursor);
+        }
+        while (d.history?.[checkDate] && streak < 36500) {
+          streak++;
+          cursor.setDate(cursor.getDate() - 1);
+          checkDate = formatDate(cursor);
+        }
+        return {
+          Name: d.name || '',
+          Description: d.description || '',
+          TotalTasks: totalTasks,
+          CompletedTasks: completedTasks,
+          Streak: streak,
+          HistoryDays: historyDates.length,
+          CreatedAt: d.createdAt || ''
+        };
+      });
       const wsDisciplines = XLSX.utils.json_to_sheet(ds);
       XLSX.utils.book_append_sheet(wb, wsDisciplines, "Disciplines");
 
       // Stats Sheet
+      const totalMinutes = Object.values(statsData.dailyMinutes || {}).reduce((acc: number, curr: any) => acc + (Number(curr) || 0), 0);
+      const activeDays = Object.keys(statsData.dailyMinutes || {}).length;
       const ss = [{
         User: statsData.userName || 'Guest',
-        Currency: statsData.focusMoon || 0,
-        TotalTime: statsData.totalFocusTime || 0,
-        Level: statsData.level || 1
+        FocusDust: statsData.focusDust || 0,
+        TotalMinutes: totalMinutes,
+        ActiveDays: activeDays,
+        WeeklyGoal: statsData.weeklyGoal || 10
       }];
       const wsStats = XLSX.utils.json_to_sheet(ss);
       XLSX.utils.book_append_sheet(wb, wsStats, "Stats");
 
-      XLSX.writeFile(wb, `FocusMoon_Data_${new Date().toISOString().split('T')[0]}.xlsx`);
+      XLSX.writeFile(wb, `FocusMoon_Data_${formatDate(new Date())}.xlsx`);
     } catch (e) {
       console.error('Excel export failed:', e);
     }
@@ -206,7 +249,9 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
         const data = JSON.parse(event.target?.result as string);
         if (data.disciplines) localStorage.setItem('focusmoon_disciplines', JSON.stringify(data.disciplines));
         if (data.stats) localStorage.setItem('focusmoon_stats', JSON.stringify(data.stats));
-        if (data.inbox) localStorage.setItem('focusmoon_inbox', JSON.stringify(data.inbox));
+        if (data.inbox !== undefined) {
+          localStorage.setItem('focusmoon_inbox', typeof data.inbox === 'string' ? data.inbox : JSON.stringify(data.inbox));
+        }
         
         // Also migration for other keys if needed
         Object.keys(data).forEach(key => {
@@ -286,7 +331,7 @@ function doGet() {
 }`;
 
   const renderAtmosphere = () => (
-    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+    <div className="space-y-8">
       
       <section>
         <div className="flex items-center gap-3 mb-6">
@@ -301,17 +346,15 @@ function doGet() {
               type="password"
               placeholder="Введите пароль для шифрования..."
               className="w-full bg-theme-text/2 border border-theme-text/10 rounded-xl px-4 py-4 text-sm focus:outline-none focus:border-theme-accent transition-all"
-              value={localStorage.getItem('focusmoon_inbox_password') || ''}
+              value={inboxPassword}
               onChange={e => {
                 const val = e.target.value;
+                setInboxPassword(val);
                 if (val) {
                   localStorage.setItem('focusmoon_inbox_password', val);
                 } else {
                   localStorage.removeItem('focusmoon_inbox_password');
                 }
-                // force re-render
-                setWebhookUrl(webhookUrl + ' ');
-                setTimeout(() => setWebhookUrl(webhookUrl.trim()), 0);
               }}
             />
             <p className="text-[11px] text-theme-muted mt-3">Пароль никогда не покидает ваше устройство.</p>
@@ -384,6 +427,31 @@ function doGet() {
           <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Атмосфера и Производительность</h3>
         </div>
         <div className="space-y-3">
+          {(() => {
+            const isUltraLowMode = !showBackgroundEffects && performanceMode && simplifiedUI && powerSaving && staticElements && simplifiedConstellations;
+            return (
+              <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-bold">Максимальная экономия (Минимум CPU/GPU)</p>
+                    <p className="text-[11px] text-theme-muted">Отключает абсолютно все анимации, тени, размытие, свечения и фоновые эффекты</p>
+                  </div>
+                  <Toggle
+                    active={isUltraLowMode}
+                    onChange={(val) => {
+                      setShowBackgroundEffects(!val);
+                      setPerformanceMode(val);
+                      setSimplifiedUI(val);
+                      setPowerSaving(val);
+                      setStaticElements(val);
+                      setSimplifiedConstellations(val);
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
             <div className="flex items-center justify-between">
               <div>
@@ -455,7 +523,7 @@ function doGet() {
   );
 
   const renderIntelligence = () => (
-    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+    <div className="space-y-8">
       <section>
         <div className="flex items-center gap-3 mb-6">
           <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Настройка ИИ</h3>
@@ -567,7 +635,7 @@ function doGet() {
   );
 
   const renderSound = () => (
-    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+    <div className="space-y-8">
       <section>
         <div className="flex items-center gap-3 mb-6">
           <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Микшер звуков</h3>
@@ -592,7 +660,7 @@ function doGet() {
               const isLocked = !isUnlocked;
               
               return (
-              <div key={sound.id} className={`flex flex-col gap-3 p-4 rounded-xl border transition-all duration-500 will-change-transform ${purchasingSound === sound.id ? 'scale-105 opacity-80 border-theme-accent ring-2 ring-theme-accent/50 bg-theme-accent/5' : ''} ${isLocked && purchasingSound !== sound.id ? 'bg-theme-text/5 border-transparent opacity-70 grayscale' : 'bg-theme-text/2 border-theme-text/5 hover:bg-theme-text/5'}`}>
+              <div key={sound.id} className={`flex flex-col gap-3 p-4 rounded-xl border transition-colors duration-300 ${purchasingSound === sound.id ? 'scale-105 opacity-80 border-theme-accent ring-2 ring-theme-accent/50 bg-theme-accent/5' : ''} ${isLocked && purchasingSound !== sound.id ? 'bg-theme-text/5 border-transparent opacity-70 grayscale' : 'bg-theme-text/2 border-theme-text/5 hover:bg-theme-text/5'}`}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <button 
@@ -669,7 +737,7 @@ function doGet() {
   );
 
   const renderData = () => (
-    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+    <div className="space-y-8">
       <section>
         <div className="flex items-center gap-3 mb-6">
           <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Выбор хранения данных</h3>
@@ -684,7 +752,12 @@ function doGet() {
               <p className="text-sm font-bold">Cloud Sync (Firebase)</p>
               <Toggle 
                 active={syncStrategy.firebase} 
-                onChange={(val) => setSyncStrategy(prev => ({ ...prev, firebase: val }))} 
+                onChange={(val) => setSyncStrategy(prev => {
+                  const next = { ...prev, firebase: val };
+                  localStorage.setItem('focusmoon_sync_strategy', JSON.stringify(next));
+                  window.dispatchEvent(new Event('focusmoon_sync_strategy_updated'));
+                  return next;
+                })} 
               />
             </div>
             <p className="text-[11px] text-theme-muted mb-4">Автоматическая синхронизация через Google аккаунт. Рекомендуется для большинства.</p>
@@ -698,7 +771,12 @@ function doGet() {
               <p className="text-sm font-bold">Excel/Sheets Sync</p>
               <Toggle 
                 active={syncStrategy.sheets} 
-                onChange={(val) => setSyncStrategy(prev => ({ ...prev, sheets: val }))} 
+                onChange={(val) => setSyncStrategy(prev => {
+                  const next = { ...prev, sheets: val };
+                  localStorage.setItem('focusmoon_sync_strategy', JSON.stringify(next));
+                  window.dispatchEvent(new Event('focusmoon_sync_strategy_updated'));
+                  return next;
+                })} 
               />
             </div>
             <p className="text-[11px] text-theme-muted mb-4">Синхронизация через Google Sheets Webhook. Данные сохраняются в вашу таблицу.</p>
@@ -758,7 +836,7 @@ function doGet() {
       </section>
 
       {syncStrategy.sheets && (
-        <section className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <section>
           <div className="flex items-center gap-3 mb-6">
             <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Google Sheets Webhook</h3>
           </div>
@@ -855,7 +933,7 @@ function doGet() {
   );
 
   const renderGeneral = () => (
-    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+    <div className="space-y-8">
       <section>
         <div className="flex items-center gap-3 mb-6">
           <h3 className="text-sm font-black uppercase tracking-widest text-theme-accent">Общие настройки</h3>
@@ -867,7 +945,16 @@ function doGet() {
                 <p className="text-sm font-bold">Уведомления</p>
                 <p className="text-[11px] text-theme-muted">Напоминания о фокусе и завершении задач</p>
               </div>
-              <Toggle active={true} onChange={() => {}} />
+              <Toggle 
+                active={notificationsEnabled} 
+                onChange={(val) => {
+                  setNotificationsEnabled(val);
+                  localStorage.setItem('focusmoon_notifications_enabled', String(val));
+                  if (val && "Notification" in window && Notification.permission === "default") {
+                    Notification.requestPermission().catch(() => {});
+                  }
+                }} 
+              />
             </div>
           </div>
           <div className="bg-theme-card/30 p-5 rounded-2xl border border-theme-border/50 backdrop-blur-md">
@@ -883,7 +970,7 @@ function doGet() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-bold">Версия</p>
-                <p className="text-[11px] text-theme-muted">Focus Moon v2.9 High-End Edition</p>
+                <p className="text-[11px] text-theme-muted">Focus Moon v2.10 High-End Edition</p>
               </div>
               <div className="px-3 py-1 bg-theme-accent/10 rounded-lg text-[10px] font-black uppercase tracking-widest text-theme-accent">Build 2026</div>
             </div>
@@ -929,9 +1016,10 @@ function doGet() {
 
       <div className="max-w-6xl mx-auto">
         <header className="mb-10 md:mb-16">
-          <motion.div 
-            initial={{ opacity: 0, y: -20 }}
+          <motion.div
+            initial={performanceMode ? false : { opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: performanceMode ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] }}
             className="flex flex-col md:flex-row md:items-end justify-between gap-6"
           >
             <div>
@@ -994,7 +1082,7 @@ function doGet() {
           </aside>
 
           {/* Main Content Area */}
-          <main className={`flex-1 ${!isMobileDetail && window.innerWidth < 1280 ? 'hidden xl:block' : 'block'}`}>
+          <main className={`flex-1 ${!isMobileDetail ? 'hidden xl:block' : 'block'}`}>
             <div className="xl:hidden mb-6">
               <button 
                 onClick={() => setIsMobileDetail(false)}
@@ -1007,13 +1095,13 @@ function doGet() {
             <div className="bg-theme-card/20 backdrop-blur-3xl border border-theme-border/20 rounded-[2.5rem] p-6 md:p-12 min-h-[600px] relative overflow-hidden shadow-2xl">
               <div className="absolute top-0 right-0 w-64 h-64 bg-theme-accent/5 blur-[100px] rounded-full -translate-y-1/2 translate-x-1/2 pointer-events-none" />
               
-              <AnimatePresence mode="wait">
+              <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={activeCategory}
-                  initial={{ opacity: 0, x: 20 }}
+                  initial={performanceMode ? false : { opacity: 0, x: 14 }}
                   animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -20 }}
-                  transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
+                  exit={{ opacity: 0, x: -10 }}
+                  transition={{ duration: performanceMode ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
                 >
                   <div className="mb-10">
                     <h2 className="text-3xl md:text-4xl font-black tracking-tight flex items-center gap-4">
@@ -1051,12 +1139,18 @@ function doGet() {
                 setConfirmSound(null);
                 return;
               }
-              if (updateStats) {
+              if (updateStats && !purchasingSound) {
                  setPurchasingSound(sound.id);
                  setTimeout(() => {
-                   updateStats({
-                     focusDust: currentDust - requiredDust,
-                     unlockedSounds: [...(stats?.unlockedSounds || []), sound.id]
+                   updateStats((prev: any) => {
+                     const prevDust = prev?.focusDust || 0;
+                     const prevSounds = prev?.unlockedSounds || [];
+                     if (prevSounds.includes(sound.id) || prevDust < requiredDust) return prev;
+                     return {
+                       ...prev,
+                       focusDust: prevDust - requiredDust,
+                       unlockedSounds: Array.from(new Set([...prevSounds, sound.id]))
+                     };
                    });
                    setPurchasingSound(null);
                    confetti({
