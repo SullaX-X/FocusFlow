@@ -45,7 +45,7 @@ function TabFallback() {
   );
 }
 
-const APP_VERSION = '2.10';
+const APP_VERSION = '2.11';
 
 function parseStoredInbox(raw: string | null): any {
   if (!raw) return [];

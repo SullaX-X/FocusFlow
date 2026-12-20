@@ -243,7 +243,7 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
                   )}
                 </div>
                 <p className="text-theme-muted text-sm font-medium opacity-60">
-                  {user ? user.email : 'Senior Focus Architect • Focus Moon v2.10 High-End Edition'}
+                  {user ? user.email : 'Senior Focus Architect • Focus Moon v2.11 High-End Edition'}
                 </p>
                 <div className="flex items-center justify-center md:justify-start gap-4 pt-2">
                    <div className="flex items-center gap-1.5 px-3 py-1 bg-theme-card/50 border border-theme-border/50 rounded-full">

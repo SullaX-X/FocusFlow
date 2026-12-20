@@ -972,7 +972,7 @@ function doGet() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-bold">Версия</p>
-                <p className="text-[11px] text-theme-muted">Focus Moon v2.10 High-End Edition</p>
+                <p className="text-[11px] text-theme-muted">Focus Moon v2.11 High-End Edition</p>
               </div>
               <div className="px-3 py-1 bg-theme-accent/10 rounded-lg text-[10px] font-black uppercase tracking-widest text-theme-accent">Build 2026</div>
             </div>
