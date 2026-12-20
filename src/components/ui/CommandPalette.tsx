@@ -4,8 +4,10 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Discipline, Task } from '../../types';
 import { useTheme } from '../../services/ThemeContext';
 import { AccessManager } from '../../services/AccessManager';
+import { useToast } from '../../services/ToastContext';
 
 function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, onSelectTask, initialMode = 'root', stats = {} }: { isOpen: boolean; onClose: () => void, disciplines: Discipline[], onQuickFocus: () => void, onSelectTask?: (task: Task) => void, initialMode?: 'root' | 'themes', stats?: any }) {
+  const toast = useToast();
   const [query, setQuery] = useState('');
   const [suggestion, setSuggestion] = useState('');
   const [mode, setMode] = useState<'root' | 'themes'>(initialMode);
@@ -214,7 +216,7 @@ function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, onSelectTa
         const t = selected as any;
         const isLocked = t.dustRequired && !(stats?.unlockedThemes || []).includes(t.id) && !AccessManager.isPremium();
         if (isLocked) {
-          alert(`Требуется ${t.dustRequired} ✨ звездной пыльцы. Разблокируйте в профиле!`);
+          toast.warning(`Требуется ${t.dustRequired} ✨ звездной пыльцы. Разблокируйте в профиле!`);
           return;
         }
         setTheme(t.id);
@@ -318,7 +320,7 @@ function CommandPalette({ isOpen, onClose, disciplines, onQuickFocus, onSelectTa
                             onMouseEnter={() => { setSelectedIndex(index); setPreviewTheme(t.id); }}
                             onClick={() => {
                               if (isLocked) {
-                                alert(`Требуется ${t.dustRequired} ✨ звездной пыльцы. Разблокируйте в профиле!`);
+                                toast.warning(`Требуется ${t.dustRequired} ✨ звездной пыльцы. Разблокируйте в профиле!`);
                                 return;
                               }
                               setTheme(t.id);

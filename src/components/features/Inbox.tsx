@@ -1,20 +1,30 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTheme } from '../../services/ThemeContext';
-import { InboxItem } from '../../types';
-
-
-
+import { Discipline, InboxItem, Task } from '../../types';
+import { useToast } from '../../services/ToastContext';
 
 import { encryptText, decryptText } from '../../utils/crypto';
 
 import { useVirtualizer } from '@tanstack/react-virtual';
 
-const Inbox = React.memo(function Inbox({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+const Inbox = React.memo(function Inbox({
+  isOpen,
+  onClose,
+  disciplines = [],
+  onConvertToTask,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  disciplines?: Discipline[];
+  onConvertToTask?: (disciplineId: string, task: Task) => void;
+}) {
   const { actualTheme } = useTheme();
+  const toast = useToast();
   const [items, setItems] = useState<InboxItem[]>([]);
   const [text, setText] = useState('');
   const [isLocked, setIsLocked] = useState(false);
+  const [convertingItem, setConvertingItem] = useState<InboxItem | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const parentRef = useRef<HTMLDivElement>(null);
 
@@ -127,6 +137,44 @@ const Inbox = React.memo(function Inbox({ isOpen, onClose }: { isOpen: boolean; 
 
   const handleDelete = (id: string) => {
     saveItems(items.filter(i => i.id !== id));
+    if (convertingItem?.id === id) setConvertingItem(null);
+  };
+
+  const inferEnergy = (rawEnergy?: string): 'high' | 'low' | undefined => {
+    if (!rawEnergy) return undefined;
+    const normalized = rawEnergy.toLowerCase();
+    if (normalized.includes('high') || normalized.includes('высок')) return 'high';
+    if (normalized.includes('low') || normalized.includes('низк')) return 'low';
+    return undefined;
+  };
+
+  const performConvert = (item: InboxItem, disciplineId: string) => {
+    if (!onConvertToTask) return;
+    const newTask: Task = {
+      id: Math.random().toString(36).substr(2, 9),
+      disciplineId,
+      title: item.text,
+      status: 'plan',
+      energy: inferEnergy(item.metadata?.energy),
+      createdAt: new Date().toISOString(),
+    };
+    onConvertToTask(disciplineId, newTask);
+    saveItems(items.filter(i => i.id !== item.id));
+    setConvertingItem(null);
+    const targetDisc = disciplines.find(d => d.id === disciplineId);
+    toast.success(`Перенесено в «${targetDisc?.name || 'дисциплину'}»`);
+  };
+
+  const handleRequestConvert = (item: InboxItem) => {
+    if (disciplines.length === 0) {
+      toast.warning('Сначала создайте дисциплину');
+      return;
+    }
+    if (disciplines.length === 1) {
+      performConvert(item, disciplines[0].id);
+      return;
+    }
+    setConvertingItem(item);
   };
 
   const Row = ({ index, style }: any) => {
@@ -169,12 +217,24 @@ const Inbox = React.memo(function Inbox({ isOpen, onClose }: { isOpen: boolean; 
               </div>
             )}
           </div>
-          <button 
-            onClick={() => handleDelete(item.id)}
-            className="opacity-0 group-hover:opacity-100 p-2 rounded-xl text-theme-muted hover:text-red-500 hover:bg-red-500/10 transition-all shrink-0"
-          >
-            <span className="material-symbols-outlined text-lg">delete</span>
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onConvertToTask && (
+              <button
+                onClick={() => handleRequestConvert(item)}
+                className="opacity-0 group-hover:opacity-100 p-2 rounded-xl text-theme-muted hover:text-theme-accent hover:bg-theme-accent/10 transition-all shrink-0"
+                title="Перенести в задачи"
+              >
+                <span className="material-symbols-outlined text-lg">drive_file_move</span>
+              </button>
+            )}
+            <button 
+              onClick={() => handleDelete(item.id)}
+              className="opacity-0 group-hover:opacity-100 p-2 rounded-xl text-theme-muted hover:text-red-500 hover:bg-red-500/10 transition-all shrink-0"
+              title="Удалить"
+            >
+              <span className="material-symbols-outlined text-lg">delete</span>
+            </button>
+          </div>
         </motion.div>
       </div>
     );
@@ -227,6 +287,34 @@ const Inbox = React.memo(function Inbox({ isOpen, onClose }: { isOpen: boolean; 
                 </button>
               </form>
             </div>
+
+            {convertingItem && (
+              <div className="px-6 py-4 border-b border-theme-border bg-theme-accent/5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-theme-accent truncate">
+                    Перенести в дисциплину: {convertingItem.text}
+                  </p>
+                  <button
+                    onClick={() => setConvertingItem(null)}
+                    className="text-theme-muted hover:text-theme-text shrink-0"
+                    title="Отмена"
+                  >
+                    <span className="material-symbols-outlined text-base">close</span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {disciplines.map(d => (
+                    <button
+                      key={d.id}
+                      onClick={() => performConvert(convertingItem, d.id)}
+                      className="px-3 py-1.5 rounded-xl bg-theme-card border border-theme-border hover:border-theme-accent text-xs font-semibold text-theme-text transition-colors"
+                    >
+                      {d.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="flex-1 overflow-hidden">
               {isLocked ? (

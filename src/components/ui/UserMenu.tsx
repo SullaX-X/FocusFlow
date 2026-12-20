@@ -4,6 +4,7 @@ import { AccessManager } from '../../services/AccessManager';
 import { auth } from '../../services/firebase';
 import { onAuthStateChanged, User, signOut, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { formatDate } from '../../types';
+import { useToast } from '../../services/ToastContext';
 
 function UserMenu({ className = "relative z-[60]", stats }: { className?: string, stats?: any }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -11,6 +12,7 @@ function UserMenu({ className = "relative z-[60]", stats }: { className?: string
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isPremium, setIsPremium] = useState(() => AccessManager.isPremium());
   const { theme, setTheme, themes, setPreviewTheme } = useTheme();
+  const toast = useToast();
   const menuRef = useRef<HTMLDivElement>(null);
 
   const userName = currentUser?.displayName || stats?.userName || 'Гость';
@@ -44,9 +46,11 @@ function UserMenu({ className = "relative z-[60]", stats }: { className?: string
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      toast.success('Резервная копия JSON скачана');
       setIsOpen(false);
     } catch (e) {
       console.error('Export failed:', e);
+      toast.error('Не удалось экспортировать данные');
     }
   };
 
@@ -197,7 +201,7 @@ function UserMenu({ className = "relative z-[60]", stats }: { className?: string
                     key={t.id}
                     onClick={() => {
                       if (isLocked) {
-                        alert(`Требуется ${t.dustRequired} ✨ звездной пыльцы. Разблокируйте в профиле!`);
+                        toast.warning(`Требуется ${t.dustRequired} ✨ звездной пыльцы. Разблокируйте в профиле!`);
                         return;
                       }
                       setTheme(t.id); setIsOpen(false); 

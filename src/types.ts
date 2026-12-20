@@ -36,6 +36,7 @@ export interface Discipline {
   color: string;
   createdAt: string;
   themes?: Theme[]; // Optional for backwards compatibility
+  scheduleDays?: number[]; // Optional weekdays (0=Sun .. 6=Sat); empty/undefined = daily/flexible
 }
 
 export interface InboxItem {
@@ -96,7 +97,7 @@ export function toLocalDateStr(isoOrDate: string): string {
   return isNaN(dt.getTime()) ? isoOrDate.slice(0, 10) : formatDate(dt);
 }
 
-export function calculateStreak(history: Record<string, boolean>): number {
+export function calculateStreak(history: Record<string, boolean>, scheduleDays?: number[]): number {
   if (!history) return 0;
   
   let currentStreak = 0;
@@ -104,6 +105,29 @@ export function calculateStreak(history: Record<string, boolean>): number {
   const d = new Date();
   // We check from today backwards
   let checkDate = formatDate(d);
+
+  // Schedule-aware streak: rest days are skipped without breaking the streak
+  if (scheduleDays && scheduleDays.length > 0 && scheduleDays.length < 7) {
+    const activeDates = Object.keys(history).filter(k => history[k]).sort();
+    if (activeDates.length === 0) return 0;
+    const earliestDate = activeDates[0];
+
+    for (let i = 0; i < maxDays; i++) {
+      const dateStr = formatDate(d);
+      if (i > 0 && dateStr < earliestDate) break;
+
+      if (history[dateStr]) {
+        currentStreak++;
+      } else if (scheduleDays.includes(d.getDay())) {
+        if (i > 0) {
+          break; // Missed a scheduled day before today
+        }
+      }
+      d.setDate(d.getDate() - 1);
+    }
+
+    return currentStreak;
+  }
   
   // If not done today, we can check yesterday. If not done yesterday either, streak is 0.
   if (!history[checkDate]) {
@@ -124,30 +148,32 @@ export function calculateStreak(history: Record<string, boolean>): number {
   return currentStreak;
 }
 
-export function calculateGlobalStreak(disciplines: Discipline[]): number {
-  if (!disciplines || disciplines.length === 0) return 0;
+export function calculateGlobalStreak(disciplines: Discipline[], dailyMinutes?: Record<string, number>): number {
+  const hasDisciplines = Array.isArray(disciplines) && disciplines.length > 0;
+  const hasDailyMinutes = Boolean(dailyMinutes && Object.keys(dailyMinutes).length > 0);
+  if (!hasDisciplines && !hasDailyMinutes) return 0;
   
   let currentStreak = 0;
   const maxDays = 36500;
   const d = new Date();
   let checkDate = formatDate(d);
   
-  const allDoneOnDate = (dateStr: string) => {
-    // Only check disciplines that existed on or before this date (normalized to local YYYY-MM-DD)
-    const activeDisciplines = disciplines.filter(disc => !disc.createdAt || toLocalDateStr(disc.createdAt) <= dateStr);
-    if (activeDisciplines.length === 0) return false;
-    return activeDisciplines.every(disc => disc.history && disc.history[dateStr]);
+  // Fair streak: ANY completed discipline OR focus time logged lights up the day
+  const isActiveDay = (dateStr: string) => {
+    const anyDiscDone = hasDisciplines && disciplines.some(disc => Boolean(disc.history && disc.history[dateStr]));
+    const hasFocusTime = Number(dailyMinutes?.[dateStr] || 0) > 0;
+    return anyDiscDone || hasFocusTime;
   };
   
-  if (!allDoneOnDate(checkDate)) {
+  if (!isActiveDay(checkDate)) {
     d.setDate(d.getDate() - 1);
     checkDate = formatDate(d);
-    if (!allDoneOnDate(checkDate)) {
+    if (!isActiveDay(checkDate)) {
       return 0;
     }
   }
   
-  while (allDoneOnDate(checkDate) && currentStreak < maxDays) {
+  while (isActiveDay(checkDate) && currentStreak < maxDays) {
     currentStreak++;
     d.setDate(d.getDate() - 1);
     checkDate = formatDate(d);

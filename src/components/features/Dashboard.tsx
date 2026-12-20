@@ -47,6 +47,7 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
   
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [energyFilter, setEnergyFilter] = useState<'all' | 'high' | 'low'>('all');
 
   const toggleExpand = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -61,9 +62,19 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
   const [claimedWeekly, setClaimedWeekly] = useState(false);
   const [claimedDaily, setClaimedDaily] = useState(false);
   const today = formatDate(new Date());
+  const todayDow = new Date().getDay();
   const past7Days = getPast7Days();
   
-  const globalStreak = calculateGlobalStreak(disciplines);
+  const globalStreak = calculateGlobalStreak(disciplines, stats?.dailyMinutes);
+
+  const isDisciplineScheduledToday = (d: Discipline) =>
+    !d.scheduleDays || d.scheduleDays.length === 0 || d.scheduleDays.includes(todayDow);
+
+  const orderedDisciplines = [...disciplines].sort((a: Discipline, b: Discipline) => {
+    const aSched = isDisciplineScheduledToday(a) ? 0 : 1;
+    const bSched = isDisciplineScheduledToday(b) ? 0 : 1;
+    return aSched - bSched;
+  });
 
   // Calculate today's focused hours
   const todayMinutes = stats?.dailyMinutes?.[formatDate(new Date())] || 0;
@@ -103,17 +114,31 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
   const excessHours = Math.max(weeklyProgress - weeklyGoal, 0).toFixed(1);
 
   let suggestedTask: { task: Task, disciplineName: string } | null = null;
-  for (const d of disciplines) {
+  let fallbackTask: { task: Task, disciplineName: string } | null = null;
+  let isEnergyFallback = false;
+
+  for (const d of orderedDisciplines) {
     if (d.themes) {
       for (const t of d.themes) {
-        const activeTask = t.tasks.find((task: Task) => task.status !== 'done');
-        if (activeTask) {
-          suggestedTask = { task: activeTask, disciplineName: d.name };
-          break;
+        for (const task of t.tasks) {
+          if (task.status === 'done') continue;
+          if (!fallbackTask) {
+            fallbackTask = { task, disciplineName: d.name };
+          }
+          if (energyFilter === 'all' || task.energy === energyFilter) {
+            suggestedTask = { task, disciplineName: d.name };
+            break;
+          }
         }
+        if (suggestedTask) break;
       }
     }
     if (suggestedTask) break;
+  }
+
+  if (!suggestedTask && fallbackTask) {
+    suggestedTask = fallbackTask;
+    isEnergyFallback = energyFilter !== 'all';
   }
 
   const hour = new Date().getHours();
@@ -163,11 +188,34 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
           )}
           
           <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-            <div>
-              <div className="flex items-center gap-2 mb-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center flex-wrap gap-2 mb-2">
                 <span className="text-xs px-2 py-1 rounded-md font-medium uppercase tracking-wider bg-theme-accent/20 text-theme-accent">{suggestedTask.disciplineName}</span>
                 {suggestedTask.task.energy === 'high' && <span className="text-xs px-2 py-1 rounded-md font-medium uppercase tracking-wider bg-theme-accent/20 text-theme-accent">🧠 High Energy</span>}
                 {suggestedTask.task.energy === 'low' && <span className="text-xs px-2 py-1 rounded-md font-medium uppercase tracking-wider bg-theme-success/20 text-theme-success">🔋 Low Energy</span>}
+                {isEnergyFallback && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-md bg-theme-bg/60 text-theme-muted border border-theme-border/50">нет задач с этой энергией</span>
+                )}
+                <div className="flex items-center gap-1 ml-auto sm:ml-0 bg-theme-bg/60 border border-theme-border/50 rounded-lg p-0.5">
+                  {([
+                    { id: 'all', label: 'Все' },
+                    { id: 'high', label: '🧠 Бодрый' },
+                    { id: 'low', label: '🔋 Устал' },
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setEnergyFilter(opt.id)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors ${
+                        energyFilter === opt.id
+                          ? 'bg-theme-accent text-text-on-accent'
+                          : 'text-theme-muted hover:text-theme-text'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <h2 className="text-2xl md:text-3xl font-bold mb-1 truncate w-full" title={suggestedTask.task.title}>{suggestedTask.task.title}</h2>
               {suggestedTask.task.description && <p className="text-theme-muted max-w-lg truncate w-full" title={suggestedTask.task.description}>{suggestedTask.task.description}</p>}
@@ -318,11 +366,12 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
       </div>
 
       <div className={viewMode === 'grid' ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" : "flex flex-col gap-3"}>
-        {disciplines.length === 0 ? (
+        {orderedDisciplines.length === 0 ? (
           <div className="glass-panel p-6 rounded-2xl col-span-full text-theme-muted">Нет дисциплин. Перейдите на вкладку «Дисциплины», чтобы добавить новую.</div>
         ) : (
-          disciplines.map((d: Discipline, idx: number) => {
+          orderedDisciplines.map((d: Discipline, idx: number) => {
             const isDone = !!(d.history && d.history[today]);
+            const isScheduledToday = isDisciplineScheduledToday(d);
             const { completed, total } = getDisciplineProgress(d);
             const percentage = total > 0 ? (completed / total) * 100 : 0;
             const isExpanded = expandedIds.has(d.id);
@@ -350,10 +399,10 @@ const Dashboard = React.memo(({ disciplines, toggleDay, startFocus, stats, updat
                     <div className="flex-1 min-w-0">
                       <h3 className={`text-sm font-bold truncate ${isDone ? 'text-theme-muted line-through' : 'text-theme-text'}`}>{d.name}</h3>
                       <div className="flex items-center gap-3 mt-0.5">
-                        <span className="text-[9px] text-theme-muted uppercase font-bold tracking-widest">{isDone ? 'Завершено' : 'В процессе'}</span>
+                        <span className="text-[9px] text-theme-muted uppercase font-bold tracking-widest">{isDone ? 'Завершено' : (isScheduledToday ? 'В процессе' : 'Отдых')}</span>
                         <div className="flex items-center gap-1">
                           <span className="material-symbols-outlined text-theme-accent text-[10px]" style={{fontVariationSettings: "'FILL' 1"}}>local_fire_department</span>
-                          <span className="text-[10px] font-bold text-theme-muted">{calculateStreak(d.history || {})}</span>
+                          <span className="text-[10px] font-bold text-theme-muted">{calculateStreak(d.history || {}, d.scheduleDays)}</span>
                         </div>
                       </div>
                     </div>
@@ -470,9 +519,9 @@ const date = new Date(yyyy, mm - 1, dd);
                         <div className="flex items-center gap-2 mt-0.5">
                           <div className="flex items-center gap-1 bg-theme-accent/10 px-1.5 py-0.5 rounded text-theme-accent">
                              <span className="material-symbols-outlined text-[10px]" style={{fontVariationSettings: "'FILL' 1"}}>local_fire_department</span>
-                             <span className="text-[10px] font-bold">{calculateStreak(d.history || {})}</span>
+                             <span className="text-[10px] font-bold">{calculateStreak(d.history || {}, d.scheduleDays)}</span>
                           </div>
-                          <span className="text-[10px] text-theme-muted font-bold uppercase tracking-widest">{isDone ? '✓ Готово' : '● В деле'}</span>
+                          <span className="text-[10px] text-theme-muted font-bold uppercase tracking-widest">{isDone ? '✓ Готово' : (isScheduledToday ? '● В деле' : '◌ Отдых')}</span>
                         </div>
                       </div>
                     </div>

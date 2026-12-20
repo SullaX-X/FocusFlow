@@ -35,6 +35,16 @@ export async function generateContent(prompt: string, apiKey: string) {
       };
     }
     
+    if (prompt.includes('подзадач')) {
+      return {
+        subtasks: [
+          "Изучить теорию и требования",
+          "Сделать черновую реализацию",
+          "Проверить и закрепить результат"
+        ]
+      };
+    }
+
     if (prompt.includes('вопроса для проверки')) {
       return { 
         questions: [

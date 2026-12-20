@@ -3,25 +3,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import Sidebar from './components/ui/Sidebar';
 import Dashboard from './components/features/Dashboard';
 import Disciplines from './components/features/Disciplines';
-import Statistics from './components/features/Statistics';
-import Settings from './components/features/Settings';
-import Profile from './components/features/Profile';
 import Inbox from './components/features/Inbox';
 import AchievementAwardModal from './components/features/AchievementAwardModal';
 import { useAchievements } from './hooks/useAchievements';
 import CommandPalette from './components/ui/CommandPalette';
-import FocusMode from './components/features/FocusMode';
 import TaskSidebar from './components/TaskSidebar';
-import Onboarding from './components/features/Onboarding';
-import UserMenu from './components/ui/UserMenu';
 import ChangelogModal from './components/ChangelogModal';
 import Header from './components/ui/Header';
 import HeartsBackground from './components/HeartsBackground';
 import StarsBackground from './components/StarsBackground';
+import ErrorBoundary from './components/ui/ErrorBoundary';
 import { useBrowserEngagement } from './hooks/useBrowserEngagement';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { Discipline, Tab, Task, formatDate } from './types';
@@ -30,10 +25,25 @@ import confetti from './utils/confetti';
 import { syncToSheets, pullFromSheets } from './services/sheets';
 import { useTheme } from './services/ThemeContext';
 import { useGlobalAudio } from './services/AudioContext';
+import { useToast } from './services/ToastContext';
 import { syncService } from './services/SyncService';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth } from './services/firebase';
 import { AccessManager } from './services/AccessManager';
+
+const Statistics = lazy(() => import('./components/features/Statistics'));
+const Settings = lazy(() => import('./components/features/Settings'));
+const Profile = lazy(() => import('./components/features/Profile'));
+const FocusMode = lazy(() => import('./components/features/FocusMode'));
+const Onboarding = lazy(() => import('./components/features/Onboarding'));
+
+function TabFallback() {
+  return (
+    <div className="w-full min-h-[300px] flex items-center justify-center p-8">
+      <div className="w-8 h-8 border-2 border-theme-accent border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+}
 
 const APP_VERSION = '2.10';
 
@@ -49,6 +59,7 @@ function parseStoredInbox(raw: string | null): any {
 }
 
 export default function App() {
+  const toast = useToast();
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
   const [isInboxOpen, setIsInboxOpen] = useState(false);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
@@ -81,6 +92,31 @@ export default function App() {
     };
     window.addEventListener('focusmoon_sync_strategy_updated', handleStrategyUpdate);
     return () => window.removeEventListener('focusmoon_sync_strategy_updated', handleStrategyUpdate);
+  }, []);
+
+  // Cross-tab localStorage sync so two open tabs don't overwrite each other blindly
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (!e.newValue) return;
+      try {
+        if (e.key === 'focusmoon_disciplines') {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) setDisciplines(parsed);
+        } else if (e.key === 'focusmoon_stats') {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed && typeof parsed === 'object') setStats(parsed);
+        } else if (e.key === 'focusmoon_sync_strategy') {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed && typeof parsed === 'object') setSyncStrategy(parsed);
+        } else if (e.key === 'focusmoon_inbox') {
+          window.dispatchEvent(new Event('focusmoon_inbox_updated'));
+        }
+      } catch {
+        // ignore malformed cross-tab payloads
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
   useEffect(() => {
@@ -800,6 +836,24 @@ export default function App() {
     handleStartFocus(task);
   };
 
+  const handleCompleteFocusTask = (task: Task) => {
+    const today = formatDate(new Date());
+    setDisciplines(prev => prev.map(d => {
+      const hasTask = d.themes?.some(t => t.tasks.some(tsk => tsk.id === task.id));
+      if (!hasTask) return d;
+      return {
+        ...d,
+        history: { ...(d.history || {}), [today]: true },
+        themes: (d.themes || []).map(t => ({
+          ...t,
+          tasks: t.tasks.map(tsk => tsk.id === task.id ? { ...tsk, status: 'done' as const } : tsk),
+        })),
+      };
+    }));
+    claimBonusDust(10);
+    toast.success('Задача выполнена! +10 ✨');
+  };
+
   if (isHydrating) {
     return (
       <div className="min-h-[100dvh] bg-theme-bg flex flex-col items-center justify-center p-6 text-theme-text transition-colors duration-300">
@@ -849,17 +903,21 @@ export default function App() {
               exit={{ opacity: 0, y: -8, pointerEvents: 'none', transition: { duration: performanceMode ? 0 : 0.14, ease: 'easeOut' } }}
               className="absolute inset-0 overflow-y-auto custom-scrollbar pb-32 2xl:pb-8 px-4 md:px-8"
             >
-              {activeTab === 'dashboard' && <Dashboard disciplines={disciplines} toggleDay={toggleDay} startFocus={startFocus} stats={stats} updateWeeklyGoal={updateWeeklyGoal} updateDailyGoal={updateDailyGoal} claimBonusDust={claimBonusDust} addDiscipline={addDiscipline} />}
-              {activeTab === 'disciplines' && <Disciplines disciplines={disciplines} toggleDay={toggleDay} addDiscipline={addDiscipline} deleteDiscipline={deleteDiscipline} editDiscipline={editDiscipline} updateTask={updateTask} startFocus={startFocus} />}
-              {activeTab === 'statistics' && <Statistics disciplines={disciplines} stats={stats} />}
-              {activeTab === 'settings' && <Settings stats={stats} updateStats={updateStats} />}
-              {activeTab === 'profile' && <Profile stats={stats} updateStats={updateStats} />}
+              <ErrorBoundary label={activeTab} key={`eb-${activeTab}`}>
+                <Suspense fallback={<TabFallback />}>
+                  {activeTab === 'dashboard' && <Dashboard disciplines={disciplines} toggleDay={toggleDay} startFocus={startFocus} stats={stats} updateWeeklyGoal={updateWeeklyGoal} updateDailyGoal={updateDailyGoal} claimBonusDust={claimBonusDust} addDiscipline={addDiscipline} />}
+                  {activeTab === 'disciplines' && <Disciplines disciplines={disciplines} toggleDay={toggleDay} addDiscipline={addDiscipline} deleteDiscipline={deleteDiscipline} editDiscipline={editDiscipline} updateTask={updateTask} startFocus={startFocus} />}
+                  {activeTab === 'statistics' && <Statistics disciplines={disciplines} stats={stats} />}
+                  {activeTab === 'settings' && <Settings stats={stats} updateStats={updateStats} />}
+                  {activeTab === 'profile' && <Profile stats={stats} updateStats={updateStats} />}
+                </Suspense>
+              </ErrorBoundary>
             </motion.div>
           </AnimatePresence>
         </div>
       </main>
       
-      <Inbox isOpen={isInboxOpen} onClose={() => setIsInboxOpen(false)} />
+      <Inbox isOpen={isInboxOpen} onClose={() => setIsInboxOpen(false)} disciplines={disciplines} onConvertToTask={handleSaveTask} />
       <AnimatePresence>
         {newlyUnlocked && (
           <AchievementAwardModal achievement={newlyUnlocked} onClose={() => {
@@ -912,44 +970,55 @@ export default function App() {
         </div>
       )}
 
-      {focusTask && <FocusMode stats={stats} updateStats={updateStats}
-        task={focusTask === 'free' ? null : focusTask} 
-        onClose={() => setFocusTask(null)} 
-        focusTrigger={focusTrigger}
-        isPageVisible={isPageVisible}
-        recordSession={(session) => {
-          let discId = session.disciplineId;
-          if (!discId && focusTask !== 'free') {
-            for (const d of disciplines) {
-              if (d.themes?.some(t => t.tasks.some(tsk => tsk.id === focusTask.id))) {
-                discId = d.id;
-                break;
-              }
-            }
-          }
-          if (!discId) discId = 'free';
-          let color = 'var(--color-theme-accent)';
-          if (discId !== 'free') {
-            const disc = disciplines.find(d => d.id === discId);
-            if (disc) color = disc.color;
-          }
-          recordSession({ ...session, disciplineId: discId, categoryColor: color });
-        }}
-        addFocusMinutes={(m, isOvertime) => {
-          let discId = 'free';
-          if (focusTask !== 'free') {
-            for (const d of disciplines) {
-              if (d.themes?.some(t => t.tasks.some(tsk => tsk.id === focusTask.id))) {
-                discId = d.id;
-                break;
-              }
-            }
-          }
-          addFocusMinutes(m, discId, isOvertime);
-        }} 
-      />}
+      {focusTask && (
+        <ErrorBoundary label="FocusMode">
+          <Suspense fallback={null}>
+            <FocusMode stats={stats} updateStats={updateStats}
+              task={focusTask === 'free' ? null : focusTask} 
+              onClose={() => setFocusTask(null)} 
+              onCompleteTask={handleCompleteFocusTask}
+              focusTrigger={focusTrigger}
+              isPageVisible={isPageVisible}
+              recordSession={(session) => {
+                let discId = session.disciplineId;
+                if (!discId && focusTask !== 'free') {
+                  for (const d of disciplines) {
+                    if (d.themes?.some(t => t.tasks.some(tsk => tsk.id === focusTask.id))) {
+                      discId = d.id;
+                      break;
+                    }
+                  }
+                }
+                if (!discId) discId = 'free';
+                let color = 'var(--color-theme-accent)';
+                if (discId !== 'free') {
+                  const disc = disciplines.find(d => d.id === discId);
+                  if (disc) color = disc.color;
+                }
+                recordSession({ ...session, disciplineId: discId, categoryColor: color });
+              }}
+              addFocusMinutes={(m, isOvertime) => {
+                let discId = 'free';
+                if (focusTask !== 'free') {
+                  for (const d of disciplines) {
+                    if (d.themes?.some(t => t.tasks.some(tsk => tsk.id === focusTask.id))) {
+                      discId = d.id;
+                      break;
+                    }
+                  }
+                }
+                addFocusMinutes(m, discId, isOvertime);
+              }} 
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
       
-      {!hasSeenOnboarding && <Onboarding onComplete={handleOnboardingComplete} />}
+      {!hasSeenOnboarding && (
+        <Suspense fallback={null}>
+          <Onboarding onComplete={handleOnboardingComplete} />
+        </Suspense>
+      )}
       {showChangelog && <ChangelogModal onClose={() => setShowChangelog(false)} />}
       
       <AnimatePresence>

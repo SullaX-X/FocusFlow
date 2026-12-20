@@ -32,7 +32,7 @@ function DisciplineCard({
   children,
   index = 0
 }: Props) {
-  const streak = calculateStreak(discipline.history);
+  const streak = calculateStreak(discipline.history, discipline.scheduleDays);
 
   const ActionButtons = ({ className = "" }: { className?: string }) => (
     <div className={`flex items-center gap-1.5 ${className}`}>

@@ -3,6 +3,7 @@ import { LayoutDashboard, CheckSquare, BarChart2, Settings, Moon, Star, Sparkles
 import { motion } from 'motion/react';
 import { Tab } from '../../types';
 import { useTheme, THEME_NAMES, Theme } from '../../services/ThemeContext';
+import confetti from '../../utils/confetti';
 
 interface Props {
   activeTab: Tab;
@@ -29,20 +30,17 @@ const Sidebar = React.memo(({ activeTab, setActiveTab, onQuickFocus }: Props) =>
                 const x = (rect.left + rect.width / 2) / window.innerWidth;
                 const y = (rect.top + rect.height / 2) / window.innerHeight;
                 
-                import('../../utils/confetti').then((confettiModule) => {
-                  const confetti = confettiModule.default;
-                  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#fde047';
-const colors = [accent, '#ffffff'];
-                  
-                  confetti({
-                    particleCount: 20,
-                    spread: 70,
-                    startVelocity: 30,
-                    origin: { x, y },
-                    colors: colors,
-                    shapes: (isImanLove ? ['circle'] : ['star']) as any,
-                    zIndex: 3001
-                  });
+                const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#fde047';
+                const colors = [accent, '#ffffff'];
+                
+                confetti({
+                  particleCount: 20,
+                  spread: 70,
+                  startVelocity: 30,
+                  origin: { x, y },
+                  colors: colors,
+                  shapes: (isImanLove ? ['circle'] : ['star']) as any,
+                  zIndex: 3001
                 });
               }
             }}

@@ -5,6 +5,7 @@ import { Task } from "../../types";
 import confetti from '../../utils/confetti';
 import { useGlobalAudio, sounds } from "../../services/AudioContext";
 import { useTheme } from "../../services/ThemeContext";
+import { useToast } from "../../services/ToastContext";
 import { useBrowserEngagement } from "../../hooks/useBrowserEngagement";
 import { Telescope } from "lucide-react";
 import { AudioEngine } from "../../services/AudioEngine";
@@ -45,6 +46,7 @@ const FocusMode = React.memo(({
   isPageVisible = true,
   stats,
   updateStats,
+  onCompleteTask,
 }: {
   task: Task | null;
   onClose: () => void;
@@ -54,8 +56,10 @@ const FocusMode = React.memo(({
   isPageVisible?: boolean;
   stats?: any;
   updateStats?: (updates: any) => void;
+  onCompleteTask?: (task: Task) => void;
 }) => {
   const { theme, actualTheme, showBackgroundEffects, performanceMode, simplifiedUI } = useTheme();
+  const toast = useToast();
   const isDimoon = theme === 'dimoon' || actualTheme === 'dimoon' || theme === 'dimoon-blue' || actualTheme === 'dimoon-blue';
   const isDimoonBlue = theme === 'dimoon-blue' || actualTheme === 'dimoon-blue';
   const [totalTime, setTotalTime] = useState(25 * 60);
@@ -67,7 +71,10 @@ const FocusMode = React.memo(({
   const [showAudioPlayer, setShowAudioPlayer] = useState(false);
   const [isBreathing, setIsBreathing] = useState(false);
   const [isHoveringTelescope, setIsHoveringTelescope] = useState(false);
-  const { activeSounds, toggleSound, setSoundVolume, setSoundWaveform, stopAll } = useGlobalAudio();
+  const [isTaskCompleted, setIsTaskCompleted] = useState(task?.status === 'done');
+  const [isSavingMix, setIsSavingMix] = useState(false);
+  const [mixNameInput, setMixNameInput] = useState('');
+  const { activeSounds, mixPresets, toggleSound, setSoundVolume, setSoundWaveform, stopAll, saveMixPreset, applyMixPreset, deleteMixPreset } = useGlobalAudio();
   const [sessionMode, setSessionMode] = useState<'focus' | 'shortBreak' | 'longBreak' | 'test'>('focus');
   const [isIdle, setIsIdle] = useState(false);
   const [selectedAudioCategory, setSelectedAudioCategory] = useState("Все");
@@ -545,6 +552,21 @@ const FocusMode = React.memo(({
   }, [showTimeUpAlert]);
 
   useEffect(() => {
+    setIsTaskCompleted(task?.status === 'done');
+  }, [task?.id, task?.status]);
+
+  // Warn user before closing tab during an active focus session
+  useEffect(() => {
+    if (!isActive) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isActive]);
+
+  useEffect(() => {
     setIsMinimized(false);
   }, [focusTrigger, task?.id]);
 
@@ -679,6 +701,19 @@ const FocusMode = React.memo(({
                   </div>
 
                   <div className="flex flex-col w-full gap-3">
+                    {task && !isTaskCompleted && onCompleteTask && (
+                      <button
+                        onClick={() => {
+                          onCompleteTask(task);
+                          setIsTaskCompleted(true);
+                          setShowTimeUpAlert(false);
+                        }}
+                        className="w-full py-3.5 bg-theme-success text-text-on-success font-bold rounded-2xl hover:opacity-90 transition-all shadow-lg active:scale-95 flex items-center justify-center gap-2"
+                      >
+                        <span className="material-symbols-outlined text-lg">check_circle</span>
+                        Завершить задачу (+10 ✨)
+                      </button>
+                    )}
                     <button 
                       onClick={() => setShowTimeUpAlert(false)}
                       className="w-full py-4 bg-theme-accent text-text-on-accent font-bold rounded-2xl hover:opacity-90 transition-all shadow-lg active:scale-95"
@@ -793,6 +828,19 @@ const FocusMode = React.memo(({
                   </div>
 
                   <div className="flex flex-col w-full gap-3">
+                    {task && !isTaskCompleted && onCompleteTask && (
+                      <button
+                        onClick={() => {
+                          onCompleteTask(task);
+                          setIsTaskCompleted(true);
+                          setShowTimeUpAlert(false);
+                        }}
+                        className="w-full py-3.5 bg-theme-success text-text-on-success font-bold rounded-2xl hover:opacity-90 transition-all shadow-lg active:scale-95 flex items-center justify-center gap-2"
+                      >
+                        <span className="material-symbols-outlined text-lg">check_circle</span>
+                        Завершить задачу (+10 ✨)
+                      </button>
+                    )}
                     <button 
                       onClick={() => setShowTimeUpAlert(false)}
                       className="w-full py-4 bg-theme-accent text-text-on-accent font-bold rounded-2xl hover:opacity-90 transition-all shadow-lg active:scale-95"
@@ -1056,6 +1104,81 @@ const FocusMode = React.memo(({
                     </div>
 
                     <div className="flex-1 flex flex-col overflow-hidden bg-theme-bg/5">
+                        {/* Saved Audio Mix Presets */}
+                        {(mixPresets.length > 0 || Object.values(activeSounds).some((s: any) => s.isPlaying)) && (
+                          <div className="px-4 py-3 border-b border-theme-border/60 bg-theme-card/40 shrink-0 flex flex-wrap items-center gap-2">
+                            <span className="text-[9px] font-black uppercase tracking-[0.2em] text-theme-muted mr-1">Пресеты:</span>
+                            {mixPresets.map(preset => (
+                              <div key={preset.id} className="inline-flex items-center rounded-xl bg-theme-bg border border-theme-border hover:border-theme-accent/50 overflow-hidden transition-colors">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    applyMixPreset(preset.id);
+                                    toast.info(`Микс «${preset.name}» активирован`);
+                                  }}
+                                  className="px-2.5 py-1 text-[11px] font-bold text-theme-text hover:text-theme-accent transition-colors"
+                                >
+                                  {preset.name}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteMixPreset(preset.id)}
+                                  className="px-1.5 py-1 text-theme-muted hover:text-red-500 border-l border-theme-border/50 transition-colors"
+                                  title="Удалить пресет"
+                                >
+                                  <span className="material-symbols-outlined text-[12px] block">close</span>
+                                </button>
+                              </div>
+                            ))}
+                            {Object.values(activeSounds).some((s: any) => s.isPlaying) && (
+                              isSavingMix ? (
+                                <form
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    if (saveMixPreset(mixNameInput)) {
+                                      toast.success(`Микс «${mixNameInput.trim()}» сохранён`);
+                                      setMixNameInput('');
+                                      setIsSavingMix(false);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 ml-auto"
+                                >
+                                  <input
+                                    autoFocus
+                                    type="text"
+                                    value={mixNameInput}
+                                    onChange={(e) => setMixNameInput(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Escape') {
+                                        setIsSavingMix(false);
+                                        setMixNameInput('');
+                                      }
+                                    }}
+                                    placeholder="Название микса..."
+                                    className="px-2.5 py-1 rounded-lg bg-theme-bg border border-theme-accent text-[11px] text-theme-text outline-none w-36"
+                                  />
+                                  <button
+                                    type="submit"
+                                    disabled={!mixNameInput.trim()}
+                                    className="px-2.5 py-1 rounded-lg bg-theme-accent text-text-on-accent text-[10px] font-bold disabled:opacity-50"
+                                  >
+                                    Ок
+                                  </button>
+                                </form>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setIsSavingMix(true)}
+                                  className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-theme-accent/10 hover:bg-theme-accent/20 text-theme-accent text-[10px] font-bold uppercase tracking-wider transition-colors"
+                                >
+                                  <span className="material-symbols-outlined text-[13px]">bookmark_add</span>
+                                  Сохранить микс
+                                </button>
+                              )
+                            )}
+                          </div>
+                        )}
+
                         {/* Active Mixes Bar */}
                         <AnimatePresence>
                           {Object.values(activeSounds).some((s: any) => s.isPlaying) && (
@@ -1694,13 +1817,27 @@ const FocusMode = React.memo(({
                 {sessionMode === 'focus' || sessionMode === 'test' ? (
                   <>
                     <p className="text-theme-success font-medium">Отличная работа! Время отдохнуть.</p>
-                    <button 
-                      onClick={() => handleModeChange('shortBreak')}
-                      className="px-6 py-3 rounded-xl bg-theme-success/20 text-theme-success hover:bg-theme-success/30 transition-colors font-semibold shadow-sm flex items-center gap-2"
-                    >
-                      <span className="material-symbols-outlined text-lg">local_cafe</span>
-                      Начать перерыв (5 мин)
-                    </button>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {task && !isTaskCompleted && onCompleteTask && (
+                        <button
+                          onClick={() => {
+                            onCompleteTask(task);
+                            setIsTaskCompleted(true);
+                          }}
+                          className="px-5 py-3 rounded-xl bg-theme-accent/20 text-theme-accent hover:bg-theme-accent/30 transition-colors font-semibold shadow-sm flex items-center gap-2"
+                        >
+                          <span className="material-symbols-outlined text-lg">check_circle</span>
+                          Завершить задачу (+10 ✨)
+                        </button>
+                      )}
+                      <button 
+                        onClick={() => handleModeChange('shortBreak')}
+                        className="px-6 py-3 rounded-xl bg-theme-success/20 text-theme-success hover:bg-theme-success/30 transition-colors font-semibold shadow-sm flex items-center gap-2"
+                      >
+                        <span className="material-symbols-outlined text-lg">local_cafe</span>
+                        Начать перерыв (5 мин)
+                      </button>
+                    </div>
                   </>
                 ) : (
                   <>

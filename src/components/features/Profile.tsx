@@ -9,9 +9,11 @@ import { auth, loginWithEmail, registerWithEmail, logout } from '../../services/
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { syncService } from '../../services/SyncService';
 import confetti from '../../utils/confetti';
+import { useToast } from '../../services/ToastContext';
 
 const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?: (s: any) => void }) => {
   const { theme, setTheme, themes, previewTheme, setPreviewTheme, performanceMode } = useTheme();
+  const toast = useToast();
 
   
   const [selectedAchievement, setSelectedAchievement] = useState<any>(null);
@@ -433,7 +435,7 @@ const Profile = React.memo(({ stats, updateStats }: { stats?: any, updateStats?:
                                 setPurchasingTheme(null);
                               }, 600);
                             } else {
-                              alert(`Недостаточно звездной пыли! Нужно еще ${(t.dustRequired || 0) - focusDust} ✨`);
+                              toast.warning(`Недостаточно звездной пыли! Нужно еще ${(t.dustRequired || 0) - focusDust} ✨`);
                             }
                           }}
                           className={`w-full py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all ${

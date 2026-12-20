@@ -1,10 +1,10 @@
 {
-  "name": "react-example",
+  "name": "focus-moon",
   "private": true,
   "version": "2.10.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "tsx server/index.ts",
     "build": "vite build",
     "start": "vite preview --port 3000 --host 0.0.0.0",
     "preview": "vite preview",

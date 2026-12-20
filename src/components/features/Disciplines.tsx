@@ -6,6 +6,7 @@ import { getPast7Days, formatDate, calculateStreak } from '../../types';
 import ConfirmModal from '../ui/ConfirmModal';
 import { generateContent } from '../../services/aiClient';
 import { useTheme } from '../../services/ThemeContext';
+import { useToast } from '../../services/ToastContext';
 import DisciplineCard from './DisciplineCard';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
@@ -426,9 +427,11 @@ function Disciplines({ disciplines, toggleDay, addDiscipline, deleteDiscipline, 
 
 function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, startFocus }: any) {
   const { theme, actualTheme } = useTheme();
+  const toast = useToast();
   const isDimoonBase = theme === 'dimoon' || actualTheme === 'dimoon' || theme === 'dimoon-blue' || actualTheme === 'dimoon-blue';
   const [url, setUrl] = useState(task.contentUrl || '');
   const [isSummarizing, setIsSummarizing] = useState(false);
+  const [isGeneratingSubtasks, setIsGeneratingSubtasks] = useState(false);
   const [quizQuestions, setQuizQuestions] = useState<string[]>(task.quiz || []);
   const [quizStatus, setQuizStatus] = useState<Record<number, 'success' | 'fail' | null>>({});
   const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
@@ -498,6 +501,39 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
     }
   };
 
+  const handleGenerateSubtasks = async () => {
+    setErrorMsg('');
+    setIsGeneratingSubtasks(true);
+    try {
+      const provider = localStorage.getItem('focusmoon_ai_provider') || 'gemini';
+      const apiKey = (provider === 'openai' ? localStorage.getItem('focusmoon_openai_key') : localStorage.getItem('focusmoon_gemini_key')) || '';
+
+      const prompt = `Разбей задачу "${task.title}"${task.description ? ` (${task.description})` : ''} на 3-5 конкретных коротких подзадач. Отвечай строго в формате JSON без маркдауна: {"subtasks": ["шаг 1", "шаг 2", "шаг 3"]}`;
+      const data = await generateContent(prompt, apiKey);
+      if (data && Array.isArray(data.subtasks) && data.subtasks.length > 0) {
+        const created = data.subtasks
+          .filter((s: any) => typeof s === 'string' && s.trim())
+          .map((title: string) => ({
+            id: Math.random().toString(36).substr(2, 9),
+            title: title.trim(),
+            isCompleted: false
+          }));
+        if (created.length > 0) {
+          onUpdateTask(disciplineId, themeId, task.id, { subtasks: [...(task.subtasks || []), ...created] });
+          toast.success(`Добавлено подзадач: ${created.length}`);
+        }
+      } else {
+        throw new Error('Не удалось разбить задачу (неверный формат ИИ)');
+      }
+    } catch (e: any) {
+      const msg = e.message || 'Ошибка генерации подзадач';
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setIsGeneratingSubtasks(false);
+    }
+  };
+
   const handleUrlChange = (e: any) => {
     setUrl(e.target.value);
     onUpdateTask(disciplineId, themeId, task.id, { contentUrl: e.target.value });
@@ -541,7 +577,20 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
 
           {/* Subtasks Section */}
           <div className="mb-6">
-            <h4 className="text-xs font-semibold text-theme-muted uppercase tracking-wider mb-2">Чек-лист</h4>
+            <div className="flex items-center justify-between mb-2">
+              <h4 className="text-xs font-semibold text-theme-muted uppercase tracking-wider">Чек-лист</h4>
+              <button
+                type="button"
+                onClick={handleGenerateSubtasks}
+                disabled={isGeneratingSubtasks}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-theme-accent/10 hover:bg-theme-accent/20 text-theme-accent text-[10px] font-bold uppercase tracking-wider transition-colors disabled:opacity-50"
+              >
+                <span className={`material-symbols-outlined text-[13px] ${isGeneratingSubtasks ? 'animate-spin' : ''}`}>
+                  {isGeneratingSubtasks ? 'sync' : 'auto_awesome'}
+                </span>
+                Разбить с ИИ
+              </button>
+            </div>
             <div className="space-y-2 mb-3">
               {(task.subtasks || []).map((st: any) => (
                 <div key={st.id} className="flex items-center gap-3 group">
@@ -651,8 +700,11 @@ function TaskSidePanel({ task, disciplineId, themeId, onClose, onUpdateTask, sta
                 </h4>
                 <button
                   onClick={() => {
-                    navigator.clipboard.writeText(task.summary || '');
-                    // Could add a toast here, but simple visual feedback is enough for now
+                    navigator.clipboard.writeText(task.summary || '').then(() => {
+                      toast.success('Конспект скопирован');
+                    }).catch(() => {
+                      toast.error('Не удалось скопировать конспект');
+                    });
                   }}
                   className="text-theme-muted hover:text-theme-accent transition-colors p-1"
                   title="Скопировать Markdown"
@@ -727,6 +779,7 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
   const [description, setDescription] = useState(initialData?.description || '');
   const [icon, setIcon] = useState(initialData?.icon || 'menu_book');
   const [color, setColor] = useState(initialData?.color || '#494bd6');
+  const [scheduleDays, setScheduleDays] = useState<number[]>(() => Array.isArray(initialData?.scheduleDays) ? initialData.scheduleDays : []);
   const [showConfirm, setShowConfirm] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -735,6 +788,19 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
 
   const icons = ['menu_book', 'fitness_center', 'psychology', 'self_improvement', 'laptop_mac', 'payments', 'edit', 'code', 'terminal'];
   const colors = ['#494bd6', '#4de082', '#ffb783', '#ec4899', '#8b5cf6', '#eab308', '#14b8a6', '#f97316'];
+  const weekDays = [
+    { day: 1, label: 'Пн' },
+    { day: 2, label: 'Вт' },
+    { day: 3, label: 'Ср' },
+    { day: 4, label: 'Чт' },
+    { day: 5, label: 'Пт' },
+    { day: 6, label: 'Сб' },
+    { day: 0, label: 'Вс' },
+  ];
+  const toggleScheduleDay = (day: number) => {
+    setScheduleDays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day]);
+  };
+  const normalizedSchedule = scheduleDays.length > 0 && scheduleDays.length < 7 ? scheduleDays : undefined;
 
   const handleGenerate = async () => {
     const trimmedName = name.trim();
@@ -772,6 +838,7 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
             description: description || `AI Сгенерированный план: ${trimmedName}`,
             icon,
             color,
+            scheduleDays: normalizedSchedule,
             themes: [...(initialData.themes || []), ...generatedThemes]
           });
         } else {
@@ -781,6 +848,7 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
             description: description || `AI Сгенерированный план: ${trimmedName}`,
             icon,
             color,
+            scheduleDays: normalizedSchedule,
             history: {},
             createdAt: new Date().toISOString(),
             themes: generatedThemes
@@ -805,7 +873,7 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
     e.preventDefault();
     if (!name) return;
     if (isEditing) {
-      onEdit({ name, description, icon, color });
+      onEdit({ name, description, icon, color, scheduleDays: normalizedSchedule });
       onClose();
     } else {
       setShowConfirm(true);
@@ -819,6 +887,7 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
       description,
       icon,
       color,
+      scheduleDays: normalizedSchedule,
       history: {},
       createdAt: new Date().toISOString(),
       themes: []
@@ -937,6 +1006,29 @@ export function AddDisciplineModal({ onClose, onAdd, initialData, onEdit }: any)
                   />
                 ))}
               </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-theme-text-muted mb-2">Расписание</label>
+              <div className="flex gap-1.5 flex-wrap">
+                {weekDays.map(({ day, label }) => {
+                  const selected = scheduleDays.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => toggleScheduleDay(day)}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                        selected
+                          ? 'bg-theme-accent text-text-on-accent border-theme-accent'
+                          : 'bg-theme-bg border-theme-border text-theme-muted hover:border-theme-accent/50'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-theme-muted mt-1.5">Дни недели (опционально) — пропуски в остальные дни не сбрасывают стрик</p>
             </div>
             <div className="flex flex-col gap-3 pt-6 border-t border-theme-border mt-6">
               <button 

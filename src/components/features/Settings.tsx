@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
 import { Copy, Check, ChevronRight, Sparkles, Brain, Music, Database, Settings as SettingsIcon, Info, Download, Trash2, Eye, EyeOff, ExternalLink, Activity, Upload, Table } from 'lucide-react';
 import ConfirmModal from '../ui/ConfirmModal';
 import { formatDate } from "../../types";
 import { syncToSheets, pullFromSheets } from '../../services/sheets';
+import { generateContent } from '../../services/aiClient';
 import { useTheme, THEME_NAMES, Theme } from '../../services/ThemeContext';
 import { useGlobalAudio, sounds } from '../../services/AudioContext';
+import { useToast } from '../../services/ToastContext';
 import { motion, AnimatePresence } from 'motion/react';
 
 type SettingCategory = 'atmosphere' | 'intelligence' | 'sound' | 'data' | 'general';
@@ -28,6 +29,7 @@ const CATEGORIES: CategoryItem[] = [
 import { AccessManager } from "../../services/AccessManager";
 import confetti from '../../utils/confetti';
 const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateStats?: (s: any) => void }) => {
+  const toast = useToast();
   const [activeCategory, setActiveCategory] = useState<SettingCategory>('atmosphere');
   const [isMobileDetail, setIsMobileDetail] = useState(false);
   const [confirmSound, setConfirmSound] = useState<string | null>(null);
@@ -177,8 +179,9 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
     URL.revokeObjectURL(url);
   };
 
-  const exportToExcel = () => {
+  const exportToExcel = async () => {
     try {
+      const XLSX = await import('xlsx');
       const disciplines = JSON.parse(localStorage.getItem('focusmoon_disciplines') || '[]');
       const statsData = JSON.parse(localStorage.getItem('focusmoon_stats') || '{}');
 
@@ -260,10 +263,10 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
           }
         });
 
-        alert('Данные успешно импортированы! Приложение будет перезагружено.');
-        window.location.reload();
+        toast.success('Данные импортированы! Перезагрузка...');
+        setTimeout(() => window.location.reload(), 900);
       } catch (err) {
-        alert('Ошибка при импорте файла. Убедитесь, что это корректный JSON бэкап Focus Moon.');
+        toast.error('Ошибка при импорте файла. Убедитесь, что это корректный JSON бэкап Focus Moon.');
       }
     };
     reader.readAsText(file);
@@ -291,7 +294,6 @@ const Settings = React.memo(({ stats = {}, updateStats }: { stats?: any, updateS
       localStorage.setItem('focusmoon_openai_url', openaiUrl || 'https://api.openai.com/v1');
       localStorage.setItem('focusmoon_openai_model', openaiModel || 'gpt-4o-mini');
 
-      const { generateContent } = await import('../../services/aiClient');
       const result = await generateContent('Reply strictly in JSON format without markdown. Reply: {"status": "OK"}', apiKey);
       if (result && result.status === 'OK') {
         setAiTestResult({ success: true, message: 'Соединение установлено!' });
@@ -376,7 +378,7 @@ function doGet() {
                 key={t.id}
                 onClick={() => {
                   if (isLocked) {
-                    alert(`Требуется ${t.dustRequired} ✨ звездной пыльцы. Разблокируйте в профиле!`);
+                    toast.warning(`Требуется ${t.dustRequired} ✨ звездной пыльцы. Разблокируйте в профиле!`);
                     return;
                   }
                   setTheme(t.id);

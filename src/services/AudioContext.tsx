@@ -1,17 +1,31 @@
 import React, { createContext, useContext, useState, useRef, useCallback, useMemo } from 'react';
+export interface AudioMixPreset {
+  id: string;
+  name: string;
+  tracks: Record<string, { volume: number; waveform?: string }>;
+}
+
 interface AudioContextType {
   activeSounds: Record<string, { volume: number, isPlaying: boolean, waveform?: string }>;
+  mixPresets: AudioMixPreset[];
   setSoundWaveform: (id: string, waveform: string) => void;
   toggleSound: (soundId: string) => void;
   setSoundVolume: (soundId: string, volume: number) => void;
   stopAll: () => void;
+  saveMixPreset: (name: string) => boolean;
+  applyMixPreset: (presetId: string) => void;
+  deleteMixPreset: (presetId: string) => void;
 }
 const AudioContext = createContext<AudioContextType>({
   activeSounds: {},
+  mixPresets: [],
   setSoundWaveform: () => {},
   toggleSound: () => {},
   setSoundVolume: () => {},
   stopAll: () => {},
+  saveMixPreset: () => false,
+  applyMixPreset: () => {},
+  deleteMixPreset: () => {},
 });
 export const useGlobalAudio = () => useContext(AudioContext);
 export interface SoundOption {
@@ -56,8 +70,28 @@ import { AudioEngine } from "../services/AudioEngine";
 const engine = new AudioEngine();
 export function AudioProvider({ children }: { children: React.ReactNode }) {
   const [activeSounds, setActiveSounds] = useState<Record<string, { volume: number, isPlaying: boolean, waveform?: string }>>({});
+  const [mixPresets, setMixPresets] = useState<AudioMixPreset[]>(() => {
+    try {
+      const saved = localStorage.getItem('focusmoon_audio_presets');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const activeSoundsRef = useRef(activeSounds);
   activeSoundsRef.current = activeSounds;
+  const mixPresetsRef = useRef(mixPresets);
+  mixPresetsRef.current = mixPresets;
+
+  const persistPresets = useCallback((next: AudioMixPreset[]) => {
+    setMixPresets(next);
+    try {
+      localStorage.setItem('focusmoon_audio_presets', JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
 
   const toggleSound = useCallback((soundId: string) => {
     const current = activeSoundsRef.current[soundId] || { volume: 0.5, isPlaying: false, waveform: 'sine' };
@@ -118,9 +152,67 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const saveMixPreset = useCallback((name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return false;
+    const tracks: Record<string, { volume: number; waveform?: string }> = {};
+    Object.entries(activeSoundsRef.current).forEach(([id, state]) => {
+      if (state.isPlaying) {
+        tracks[id] = { volume: state.volume, waveform: state.waveform };
+      }
+    });
+    if (Object.keys(tracks).length === 0) return false;
+
+    const newPreset: AudioMixPreset = {
+      id: `mix_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: trimmed,
+      tracks,
+    };
+    persistPresets([...mixPresetsRef.current, newPreset]);
+    return true;
+  }, [persistPresets]);
+
+  const applyMixPreset = useCallback((presetId: string) => {
+    const preset = mixPresetsRef.current.find(p => p.id === presetId);
+    if (!preset) return;
+    engine.stopAll();
+
+    const nextState: Record<string, { volume: number, isPlaying: boolean, waveform?: string }> = {};
+    Object.keys(activeSoundsRef.current).forEach(key => {
+      nextState[key] = { ...activeSoundsRef.current[key], isPlaying: false };
+    });
+
+    Object.entries(preset.tracks).forEach(([soundId, track]) => {
+      const soundDef = sounds.find(s => s.id === soundId);
+      if (!soundDef) return;
+      engine.play(soundId, track.volume, { waveform: track.waveform, type: soundDef.type, url: soundDef.url });
+      nextState[soundId] = {
+        volume: track.volume,
+        waveform: track.waveform || 'sine',
+        isPlaying: true,
+      };
+    });
+
+    setActiveSounds(nextState);
+  }, []);
+
+  const deleteMixPreset = useCallback((presetId: string) => {
+    persistPresets(mixPresetsRef.current.filter(p => p.id !== presetId));
+  }, [persistPresets]);
+
   const value = useMemo(
-    () => ({ activeSounds, toggleSound, setSoundVolume, setSoundWaveform, stopAll }),
-    [activeSounds, toggleSound, setSoundVolume, setSoundWaveform, stopAll]
+    () => ({
+      activeSounds,
+      mixPresets,
+      toggleSound,
+      setSoundVolume,
+      setSoundWaveform,
+      stopAll,
+      saveMixPreset,
+      applyMixPreset,
+      deleteMixPreset,
+    }),
+    [activeSounds, mixPresets, toggleSound, setSoundVolume, setSoundWaveform, stopAll, saveMixPreset, applyMixPreset, deleteMixPreset]
   );
 
   return (
